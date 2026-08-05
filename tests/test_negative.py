@@ -1,0 +1,88 @@
+"""TC-N: Negative test cases."""
+
+import subprocess
+import sys
+from pathlib import Path
+import pytest
+
+
+def run(*args):
+    return subprocess.run(
+        [sys.executable, "resize.py", *args],
+        capture_output=True,
+        text=True,
+    )
+
+
+# TC-N-01
+def test_nonexistent_path():
+    result = run("/no/such/file.jpg")
+    assert result.returncode == 1
+    assert "does not exist" in result.stderr.lower()
+
+
+# TC-N-02
+def test_directory_as_argument(tmp_path):
+    result = run(str(tmp_path))
+    assert result.returncode == 1
+    assert "directory" in result.stderr.lower()
+
+
+# TC-N-03
+def test_unsupported_txt(tmp_path):
+    f = tmp_path / "notes.txt"
+    f.write_text("hello")
+    result = run(str(f))
+    assert result.returncode == 1
+    assert "unsupported" in result.stderr.lower() or "invalid" in result.stderr.lower()
+
+
+# TC-N-04
+def test_unsupported_pdf(tmp_path):
+    f = tmp_path / "doc.pdf"
+    f.write_bytes(b"%PDF-1.4 fake content")
+    result = run(str(f))
+    assert result.returncode == 1
+
+
+# TC-N-05
+def test_corrupted_image(tmp_path):
+    f = tmp_path / "broken.jpg"
+    f.write_bytes(b"\xff\xd8\xff this is not a real jpeg")
+    result = run(str(f))
+    assert result.returncode == 1
+    assert "error" in result.stderr.lower()
+
+
+# TC-N-06
+def test_zero_byte_file(tmp_path):
+    f = tmp_path / "empty.jpg"
+    f.write_bytes(b"")
+    result = run(str(f))
+    assert result.returncode == 1
+
+
+# TC-N-07
+def test_no_arguments():
+    result = run()
+    assert result.returncode == 1
+    assert "usage" in result.stderr.lower()
+
+
+# TC-N-08
+def test_too_many_arguments(tmp_path):
+    f1 = tmp_path / "a.jpg"
+    f2 = tmp_path / "b.jpg"
+    f1.write_bytes(b"x")
+    f2.write_bytes(b"x")
+    result = run(str(f1), str(f2))
+    assert result.returncode == 1
+    assert "usage" in result.stderr.lower()
+
+
+# TC-N-10 — errors go to stderr, not stdout
+def test_errors_go_to_stderr():
+    result = run("/no/such/file.jpg")
+    assert result.returncode == 1
+    assert "error" in result.stderr.lower()
+    assert result.stdout == ""
