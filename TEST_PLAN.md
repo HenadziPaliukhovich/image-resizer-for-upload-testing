@@ -2,7 +2,7 @@
 
 ## Scope
 
-CLI utility `resize.py` that takes one input image and produces four resized output files.
+CLI utility `resize.py` that takes one or more images or folders and produces resized output files (four per image by default).
 
 ---
 
@@ -11,7 +11,7 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 - OS: macOS / Ubuntu Linux
 - Python: 3.10+
 - Dependencies: Pillow >= 10.0.0, pytest (`requirements-dev.txt`)
-- Run: `python resize.py <path>`
+- Run: `python resize.py <path> [...] [options]`
 
 ---
 
@@ -41,6 +41,8 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 | TC-P-20 | EXIF orientation applied | `phone.jpg` with orientation 6 | Outputs are upright; no leftover orientation tag |
 | TC-P-21 | Transparent image data with `.jpg` extension | RGBA / LA / palette PNG named `.jpg` | Valid JPEG outputs; transparent areas flattened on white |
 | TC-P-22 | Palette PNG | `palette.png` with transparency | Smooth resize; transparency preserved |
+| TC-P-23 | ICC profile in JPEG | `profile.jpg` with an sRGB profile | Outputs contain the same profile |
+| TC-P-24 | ICC profile of another colour space | Grey + alpha PNG named `.jpg` with a grey profile | Flattened to RGB; the grey profile is dropped |
 
 ---
 
@@ -49,16 +51,22 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 | ID | Title | Input | Expected Result |
 |----|-------|-------|-----------------|
 | TC-N-01 | Non-existent file path | `python resize.py /no/such/file.jpg` | Prints `ERROR: Path does not exist`; exit code 1 |
-| TC-N-02 | Directory passed as argument | `python resize.py ~/Downloads/` | Prints `ERROR: Path is a directory`; exit code 1 |
+| TC-N-02 | Folder without images | `python resize.py folder/` | Prints `ERROR: No images found in folder`; exit code 1 |
 | TC-N-03 | Unsupported file format — TXT | `python resize.py notes.txt` | Prints `ERROR: Unsupported or invalid image format`; exit code 1 |
 | TC-N-04 | Unsupported file format — PDF | `python resize.py doc.pdf` | Prints `ERROR: Unsupported or invalid image format`; exit code 1 |
 | TC-N-05 | Corrupted image file | `python resize.py broken.jpg` (invalid bytes) | Prints `ERROR: Unsupported or invalid image format`; exit code 1 |
 | TC-N-06 | Zero-byte file | `python resize.py empty.jpg` | Prints `ERROR: Unsupported or invalid image format`; exit code 1 |
-| TC-N-07 | No arguments provided | `python resize.py` | Prints `Usage: python resize.py <image_path>`; exit code 1 |
-| TC-N-08 | Too many arguments | `python resize.py a.jpg b.jpg` | Prints `Usage: python resize.py <image_path>`; exit code 1 |
+| TC-N-07 | No arguments provided | `python resize.py` | Prints usage; exit code 2 |
+| TC-N-08 | Broken and missing files among valid ones | `python resize.py a.jpg b.jpg missing.jpg c.jpg` | Valid files are processed; failed inputs are listed; exit code 1 |
 | TC-N-09 | Output folder not writable | A file occupies the `<name>_resized` path | Prints `ERROR: Cannot create output folder`; exit code 1 |
 | TC-N-10 | Error messages go to stderr | Any error case | Error text appears on stderr, not stdout |
 | TC-N-11 | Saved size differs from target | Simulated wrong output size | Prints `[FAIL]` with expected and actual size; exit code 1 |
+
+Changed when several inputs were introduced (all three used to be errors with exit code 1):
+
+- TC-N-02: a folder is now a valid input, only a folder without images is an error
+- TC-N-07: usage errors are now reported by `argparse`, so the exit code is 2 instead of 1
+- TC-N-08: "too many arguments" no longer exists; the case now covers a partly failed run
 
 ---
 
@@ -73,6 +81,31 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 | TC-B-05 | Filename with special characters | `test-image_v2.jpg` | Tool handles special chars; exit code 0 |
 | TC-B-06 | Source in deeply nested path | `/a/b/c/d/e/img.jpg` | Output folder created at correct location |
 | TC-B-07 | Animated GIF | `anim.gif` (2 frames) | Only the first frame is resized; exit code 0 |
+
+---
+
+## TC-O: Several Inputs and Options
+
+| ID | Title | Input | Expected Result |
+|----|-------|-------|-----------------|
+| TC-O-01 | Several files | `a.jpg b.png` | Each file gets its own output folder; exit code 0 |
+| TC-O-02 | Folder | Folder with images, a text file, a hidden file and a subfolder | Only images directly in the folder are processed |
+| TC-O-03 | Same file given twice | `a.jpg` and its folder | Processed once |
+| TC-O-04 | Same stem | `photo.jpg Photo.png` | Folders `photo_resized/` and `Photo_2_resized/` |
+| TC-O-05 | Output folder | `a/photo.jpg b/photo.jpg --output new/out` | Folder created; `photo_resized/` and `photo_2_resized/` inside; nothing next to the sources |
+| TC-O-06 | Custom sizes | `--sizes "500x500, 1X8000,500x500"` | Only `500x500` and `1x8000` created |
+| TC-O-07 | Invalid sizes | Empty, `500`, `0x100`, `100x8001`, `-5x5`, ... | Prints `invalid size`; nothing created; exit code 2 |
+| TC-O-08 | Format conversion | RGB, CMYK, grey, palette and transparent sources to `jpg`, `png`, `webp` | Extension and real format match `--format`; exact dimensions |
+| TC-O-09 | Transparency and ICC profile on conversion | Transparent PNG with a profile, `--format webp` | Both are kept |
+| TC-O-10 | 16-bit greyscale on conversion | 16-bit PNG, `--format jpg` / `webp` | Brightness is kept |
+| TC-O-11 | Unknown format | `--format heic` | Prints `invalid choice`; exit code 2 |
+| TC-O-12 | Files around the size limit | `--file-size` `5mb`, `500KB`, `5000000` for JPG, PNG, WebP | `_under`, `_exact`, `_over` files with exact byte sizes; open in Pillow; pixels unchanged |
+| TC-O-13 | Padding boundaries | Padding around the JPEG segment and PNG chunk limits | Exact size; pixels unchanged |
+| TC-O-14 | File size too small | `--file-size 100B` | Resized images created; `[FAIL]` for the limit files; exit code 1 |
+| TC-O-15 | Odd limit for WebP | `--format webp --file-size 500001` | Prints that WebP files have an even size; exit code 1 |
+| TC-O-16 | File size for another format | `photo.gif --file-size 5MB` | Prints supported formats; exit code 1 |
+| TC-O-17 | Invalid file size | Empty, `0`, `-5MB`, `1.5MB`, `501MB`, ... | Prints `invalid file size`; nothing created; exit code 2 |
+| TC-O-18 | All options together | Folder with `--sizes`, `--format`, `--file-size`, `--output` | Exactly the expected files for each image |
 
 ---
 
@@ -91,8 +124,12 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 | Acceptance Criterion | Covered By |
 |----------------------|------------|
 | Creates output subfolder next to source | TC-P-10, TC-P-11 |
-| Four files named by required size | TC-P-09 |
+| Four files named by required size by default | TC-P-09 |
 | Each file has exact pixel dimensions | TC-P-05..08 |
 | Prints actual verified dimensions | TC-P-13, TC-N-11 |
 | No internet access required | Non-functional (verify offline) |
-| Error + exit code 1 for invalid input | TC-N-01..11 |
+| Error + exit code 1 for invalid input | TC-N-01..06, TC-N-08..11 |
+| Error + exit code 2 for wrong command line | TC-N-07, TC-O-07, TC-O-11, TC-O-17 |
+| Several files and folders in one run | TC-O-01..04, TC-N-08 |
+| Custom sizes, format and output folder | TC-O-05..11, TC-O-18 |
+| Files around the upload size limit | TC-O-12..18 |
