@@ -25,6 +25,15 @@ TARGET_SIZES = [
 
 JPEG_QUALITY = 95
 
+# Colour space named in the ICC profile header for each image mode
+ICC_COLOR_SPACES = {
+    "L": b"GRAY",
+    "LA": b"GRAY",
+    "RGB": b"RGB ",
+    "RGBA": b"RGB ",
+    "CMYK": b"CMYK",
+}
+
 
 def prepare_image(img: Image.Image, is_jpeg: bool) -> Image.Image:
     """Apply EXIF orientation and convert to a mode that resizes and saves cleanly."""
@@ -39,6 +48,13 @@ def prepare_image(img: Image.Image, is_jpeg: bool) -> Image.Image:
         background = Image.new("RGBA", img.size, "white")
         img = Image.alpha_composite(background, img).convert("RGB")
     return img
+
+
+def matching_icc_profile(icc_profile: bytes | None, mode: str) -> bytes | None:
+    """Return the profile unless it describes another colour space than the image."""
+    if icc_profile and icc_profile[16:20] == ICC_COLOR_SPACES.get(mode):
+        return icc_profile
+    return None
 
 
 def cover_crop(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -75,6 +91,7 @@ def main():
         img = Image.open(input_path)
         img.verify()
         img = Image.open(input_path)  # reopen after verify
+        icc_profile = img.info.get("icc_profile")
         img = prepare_image(img, is_jpeg)
     except Exception as e:
         print(f"ERROR: Unsupported or invalid image format — {e}", file=sys.stderr)
@@ -94,7 +111,10 @@ def main():
     print(f"Output folder: {output_dir.resolve()}")
     print()
 
-    save_options = {"quality": JPEG_QUALITY} if is_jpeg else {}
+    save_options = {}
+    if is_jpeg:
+        save_options["quality"] = JPEG_QUALITY
+        save_options["icc_profile"] = matching_icc_profile(icc_profile, img.mode)
     success = True
     for target_w, target_h in TARGET_SIZES:
         out_name = f"{target_w}x{target_h}{ext}"

@@ -3,7 +3,7 @@
 import subprocess
 import sys
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageCms
 import pytest
 
 from tests.conftest import RESIZE_SCRIPT, TARGET_SIZES, make_image
@@ -225,3 +225,29 @@ def test_palette_png_quality_and_transparency(tmp_path):
             # Interpolated edge: colours that are not in the source palette
             row = {out.getpixel((x, h // 2)) for x in range(w // 2, w)}
             assert row - {(255, 0, 0, 255), (0, 0, 255, 255)}
+
+
+# TC-P-23 — ICC profile is kept in JPEG output
+def test_icc_profile_kept_in_jpeg(tmp_path):
+    src = tmp_path / "profile.jpg"
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    Image.new("RGB", (800, 600), "red").save(src, icc_profile=profile)
+
+    result = run(src)
+    assert result.returncode == 0
+    for w, h in TARGET_SIZES:
+        with Image.open(output_dir(src) / f"{w}x{h}.jpg") as out:
+            assert out.info.get("icc_profile") == profile
+
+
+# TC-P-24 — a grey profile is dropped when the image is flattened to RGB
+def test_mismatched_icc_profile_dropped(tmp_path):
+    src = tmp_path / "grey_png.jpg"
+    profile = b"\0" * 16 + b"GRAY" + b"\0" * 108
+    Image.new("LA", (800, 600)).save(src, format="PNG", icc_profile=profile)
+
+    result = run(src)
+    assert result.returncode == 0
+    with Image.open(output_dir(src) / "400x300.jpg") as out:
+        assert out.mode == "RGB"
+        assert "icc_profile" not in out.info
