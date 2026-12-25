@@ -145,7 +145,19 @@ def test_absolute_path(jpg_landscape):
     assert result.returncode == 0
 
 
-# TC-P-19 — exit code 0 on success
+# TC-P-19 — relative path
+def test_relative_path(jpg_landscape):
+    result = subprocess.run(
+        [sys.executable, RESIZE_SCRIPT, f"./{jpg_landscape.name}"],
+        capture_output=True,
+        text=True,
+        cwd=jpg_landscape.parent,
+    )
+    assert result.returncode == 0
+    assert output_dir(jpg_landscape).is_dir()
+
+
+# All TC-P — exit code 0 on success
 def test_exit_code_zero(jpg_landscape):
     result = run(jpg_landscape)
     assert result.returncode == 0

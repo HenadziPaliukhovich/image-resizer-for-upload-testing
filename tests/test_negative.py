@@ -84,6 +84,15 @@ def test_too_many_arguments(tmp_path):
     assert "usage" in result.stderr.lower()
 
 
+# TC-N-09 — output folder cannot be created
+def test_output_folder_cannot_be_created(tmp_path):
+    src = make_image(tmp_path / "photo.jpg", 800, 600)
+    (tmp_path / "photo_resized").write_text("a file blocks the folder name")
+    result = run(str(src))
+    assert result.returncode == 1
+    assert "cannot create output folder" in result.stderr.lower()
+
+
 # TC-N-10 — errors go to stderr, not stdout
 def test_errors_go_to_stderr():
     result = run("/no/such/file.jpg")

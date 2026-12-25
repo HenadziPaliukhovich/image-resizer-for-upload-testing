@@ -81,3 +81,18 @@ def test_deeply_nested_path(tmp_path):
     result = run(src)
     assert result.returncode == 0
     assert (nested / "img_resized").is_dir()
+
+
+# TC-B-07 — animated GIF: only the first frame is resized
+def test_animated_gif_first_frame_only(tmp_path):
+    src = tmp_path / "anim.gif"
+    red = Image.new("RGB", (400, 300), "red")
+    blue = Image.new("RGB", (400, 300), "blue")
+    red.save(src, save_all=True, append_images=[blue])
+    result = run(src)
+    assert result.returncode == 0
+    for w, h in TARGET_SIZES:
+        with Image.open(output_dir(src) / f"{w}x{h}.gif") as img:
+            assert img.size == (w, h)
+            assert getattr(img, "n_frames", 1) == 1
+            assert img.convert("RGB").getpixel((w // 2, h // 2)) == (255, 0, 0)
