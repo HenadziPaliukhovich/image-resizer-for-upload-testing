@@ -10,7 +10,7 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 
 - OS: macOS / Ubuntu Linux
 - Python: 3.10+
-- Dependencies: Pillow >= 10.0.0
+- Dependencies: Pillow >= 10.0.0, pytest (`requirements-dev.txt`)
 - Run: `python resize.py <path>`
 
 ---
@@ -38,6 +38,9 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 | TC-P-17 | Re-run overwrites existing output | Run twice on same image | Second run completes successfully; output files replaced |
 | TC-P-18 | Absolute path argument | `/Users/qa/images/test.jpg` | Tool resolves absolute path correctly; exit code 0 |
 | TC-P-19 | Relative path argument | `./images/test.jpg` | Tool resolves relative path correctly; exit code 0 |
+| TC-P-20 | EXIF orientation applied | `phone.jpg` with orientation 6 | Outputs are upright; no leftover orientation tag |
+| TC-P-21 | Transparent image data with `.jpg` extension | RGBA / LA / palette PNG named `.jpg` | Valid JPEG outputs; transparent areas flattened on white |
+| TC-P-22 | Palette PNG | `palette.png` with transparency | Smooth resize; transparency preserved |
 
 ---
 
@@ -53,8 +56,9 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 | TC-N-06 | Zero-byte file | `python resize.py empty.jpg` | Prints `ERROR: Unsupported or invalid image format`; exit code 1 |
 | TC-N-07 | No arguments provided | `python resize.py` | Prints `Usage: python resize.py <image_path>`; exit code 1 |
 | TC-N-08 | Too many arguments | `python resize.py a.jpg b.jpg` | Prints `Usage: python resize.py <image_path>`; exit code 1 |
-| TC-N-09 | Output folder not writable | Source in read-only directory | Prints filesystem error; exit code 1 |
+| TC-N-09 | Output folder not writable | A file occupies the `<name>_resized` path | Prints `ERROR: Cannot create output folder`; exit code 1 |
 | TC-N-10 | Error messages go to stderr | Any error case | Error text appears on stderr, not stdout |
+| TC-N-11 | Saved size differs from target | Simulated wrong output size | Prints `[FAIL]` with expected and actual size; exit code 1 |
 
 ---
 
@@ -68,6 +72,7 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 | TC-B-04 | Filename with spaces | `my photo.jpg` | Tool handles spaces in path; outputs created correctly |
 | TC-B-05 | Filename with special characters | `test-image_v2.jpg` | Tool handles special chars; exit code 0 |
 | TC-B-06 | Source in deeply nested path | `/a/b/c/d/e/img.jpg` | Output folder created at correct location |
+| TC-B-07 | Animated GIF | `anim.gif` (2 frames) | Only the first frame is resized; exit code 0 |
 
 ---
 
@@ -88,6 +93,6 @@ CLI utility `resize.py` that takes one input image and produces four resized out
 | Creates output subfolder next to source | TC-P-10, TC-P-11 |
 | Four files named by required size | TC-P-09 |
 | Each file has exact pixel dimensions | TC-P-05..08 |
-| Prints actual verified dimensions | TC-P-13 |
+| Prints actual verified dimensions | TC-P-13, TC-N-11 |
 | No internet access required | Non-functional (verify offline) |
-| Error + exit code 1 for invalid input | TC-N-01..10 |
+| Error + exit code 1 for invalid input | TC-N-01..11 |

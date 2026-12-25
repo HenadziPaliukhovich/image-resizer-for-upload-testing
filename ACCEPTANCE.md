@@ -14,7 +14,7 @@
 |---|-----------|--------|----------|
 | F-01 | Tool accepts exactly one input image file per run | ✅ PASS | `resize.py` arg check; TC-N-07, TC-N-08 |
 | F-02 | Input provided as CLI argument | ✅ PASS | `sys.argv[1]`; TC-P-18, TC-P-19 |
-| F-03 | Supports JPG and PNG as minimum | ✅ PASS | TC-P-01, TC-P-02, TC-P-12 |
+| F-03 | Supports JPG and PNG as minimum | ✅ PASS | TC-P-01, TC-P-02, TC-P-12; other formats: see README |
 | F-04 | Non-existent path → error + stop | ✅ PASS | TC-N-01 |
 | F-05 | Directory as path → error + stop | ✅ PASS | TC-N-02 |
 | F-06 | Output subfolder `<name>_resized` next to source | ✅ PASS | TC-P-10, TC-P-11 |
@@ -40,7 +40,7 @@
 | # | Criterion | Status | Evidence |
 |---|-----------|--------|----------|
 | V-01 | Reopens saved file and reads actual dimensions | ✅ PASS | `Image.open(out_path)` after save |
-| V-02 | Prints verified dimensions per file | ✅ PASS | TC-P-13 |
+| V-02 | Compares with target and prints verified dimensions per file | ✅ PASS | TC-P-13, TC-N-11 |
 | V-03 | Prints source path and original dimensions | ✅ PASS | TC-P-14 |
 | V-04 | Prints output folder path | ✅ PASS | TC-P-15 |
 
@@ -72,8 +72,9 @@
 image-resizer-for-upload-testing/
 ├── resize.py              # Main CLI tool
 ├── requirements.txt       # Pillow>=10.0.0
+├── requirements-dev.txt   # Runtime deps + pytest
 ├── README.md              # Usage documentation
-├── TEST_PLAN.md           # 38 test cases across 4 groups
+├── TEST_PLAN.md           # 43 test cases across 4 groups
 ├── ACCEPTANCE.md          # This document
 ├── .gitignore
 ├── .github/
@@ -81,9 +82,9 @@ image-resizer-for-upload-testing/
 │       └── ci.yml             # GitHub Actions: pytest on push/PR
 └── tests/
     ├── conftest.py            # Shared fixtures
-    ├── test_positive.py       # TC-P: 19 tests
-    ├── test_negative.py       # TC-N: 9 tests
-    ├── test_boundary.py       # TC-B: 6 tests
+    ├── test_positive.py       # TC-P: 25 tests
+    ├── test_negative.py       # TC-N: 11 tests
+    ├── test_boundary.py       # TC-B: 7 tests
     └── test_integration.py    # TC-I: 3 tests
 ```
 
@@ -91,11 +92,11 @@ image-resizer-for-upload-testing/
 
 ## CI Matrix
 
-| Python | OS | Status |
-|--------|----|--------|
-| 3.10 | ubuntu-latest | Pending first run |
-| 3.11 | ubuntu-latest | Pending first run |
-| 3.12 | ubuntu-latest | Pending first run |
+| Python | OS |
+|--------|----|
+| 3.10, 3.11, 3.12, 3.13, 3.14 | ubuntu-latest |
+
+Current status: [GitHub Actions](https://github.com/HenadziPaliukhovich/image-resizer-for-upload-testing/actions/workflows/ci.yml)
 
 ---
 
