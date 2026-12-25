@@ -3,15 +3,18 @@
 
 Usage:
     python resize.py <image_or_folder> [...] [--sizes WxH,WxH]
-        [--format jpg|png|webp] [--output DIR]
+        [--format jpg|png|webp] [--file-size SIZE] [--output DIR]
 
 Generates cover-cropped output images per source file (4 by default), next to it.
+With --file-size also creates images just under, exactly at and just over SIZE.
 """
 
 import argparse
+import io
 import os
 import re
 import sys
+import zlib
 from pathlib import Path
 
 try:
@@ -30,6 +33,10 @@ TARGET_SIZES = [
 MAX_SIDE = 8000
 
 JPEG_QUALITY = 95
+
+SIZE_UNITS = {"B": 1, "KB": 1024, "MB": 1024 * 1024}
+MAX_FILE_SIZE = 500 * 1024 * 1024
+MIN_PADDING = 12  # empty PNG chunk; JPEG and WebP need less
 
 # Files picked up when a folder is given
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
@@ -84,6 +91,57 @@ def cover_crop(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
     return img.crop((left, top, left + target_w, top + target_h))
 
 
+def pad_jpeg(data: bytes, padding: int) -> bytes:
+    """Add comment (COM) segments after the leading APPn segments."""
+    pos = 2
+    while data[pos] == 0xFF and 0xE0 <= data[pos + 1] <= 0xEF:
+        pos += 2 + int.from_bytes(data[pos + 2:pos + 4], "big")
+    segments = []
+    while padding:
+        size = min(padding, 65537)  # 2-byte marker + up to 65535 bytes
+        if 0 < padding - size < 4:
+            size -= 4  # leave room for one more complete segment
+        segments.append(b"\xff\xfe" + (size - 2).to_bytes(2, "big") + bytes(size - 4))
+        padding -= size
+    return data[:pos] + b"".join(segments) + data[pos:]
+
+
+def pad_png(data: bytes, padding: int) -> bytes:
+    """Add private ancillary chunks before the final IEND chunk."""
+    chunks = []
+    while padding:
+        size = min(padding, 1024 * 1024)  # libpng may reject chunks over 8 MB
+        if 0 < padding - size < 12:
+            size -= 12  # leave room for one more complete chunk
+        body = b"paDd" + bytes(size - 12)
+        crc = zlib.crc32(body).to_bytes(4, "big")
+        chunks.append((size - 12).to_bytes(4, "big") + body + crc)
+        padding -= size
+    return data[:-12] + b"".join(chunks) + data[-12:]
+
+
+def pad_webp(data: bytes, padding: int) -> bytes:
+    """Add an unknown chunk at the end, which readers must ignore."""
+    chunk = b"paDd" + (padding - 8).to_bytes(4, "little") + bytes(padding - 8)
+    data += chunk
+    return data[:4] + (len(data) - 8).to_bytes(4, "little") + data[8:]
+
+
+PADDERS = {"JPEG": pad_jpeg, "PNG": pad_png, "WEBP": pad_webp}
+
+
+def pad_image(data: bytes, output_format: str, file_size: int) -> bytes:
+    """Grow an encoded image to exactly file_size bytes without touching its pixels."""
+    padding = file_size - len(data)
+    if padding == 0:
+        return data
+    if padding < MIN_PADDING:
+        raise ValueError(f"image takes {len(data)} bytes, cannot make it {file_size}")
+    if output_format == "WEBP" and padding % 2:
+        raise ValueError(f"WebP files have an even size, cannot make it {file_size}")
+    return PADDERS[output_format](data, padding)
+
+
 def find_images(folder: Path) -> list[Path]:
     """Return images directly inside the folder, without subfolders and hidden files."""
     return sorted(
@@ -111,11 +169,61 @@ def pick_output_dir(input_path: Path, output_root: Path | None, used: set[str]) 
         name = f"{input_path.stem}_{number}_resized"
 
 
+def save_limit_images(
+    img: Image.Image,
+    output_dir: Path,
+    ext: str,
+    output_format: str | None,
+    save_options: dict,
+    file_size: tuple[str, int],
+) -> bool:
+    """Save copies just under, exactly at and just over the file size."""
+    label, limit = file_size
+    if output_format not in PADDERS:
+        print(
+            f"[FAIL] {label} — --file-size supports only JPG, PNG and WebP output",
+            file=sys.stderr,
+        )
+        return False
+
+    step = 1
+    if output_format == "WEBP":
+        step = 2  # WebP files always have an even size
+        # Metadata switches WebP to the extended layout, which allows extra chunks
+        save_options = {**save_options, "exif": Image.Exif()}
+
+    sizes = {"under": limit - step, "exact": limit, "over": limit + step}
+    for name, expected in sizes.items():
+        out_name = f"{label}_{name}{ext}"
+        out_path = output_dir / out_name
+        try:
+            buffer = io.BytesIO()
+            img.save(buffer, output_format, **save_options)
+            out_path.write_bytes(pad_image(buffer.getvalue(), output_format, expected))
+            # Verify saved file
+            actual = out_path.stat().st_size
+            if actual != expected:
+                raise ValueError(f"expected {expected} bytes, got {actual}")
+            with Image.open(out_path) as saved:
+                saved.load()
+                actual_w, actual_h = saved.size
+            if (actual_w, actual_h) != img.size:
+                raise ValueError(
+                    f"expected {img.width}x{img.height}, got {actual_w}x{actual_h}"
+                )
+            print(f"[OK] {out_name} — verified {actual_w}x{actual_h}, {actual} bytes")
+        except Exception as e:
+            print(f"[FAIL] {out_name} — {e}", file=sys.stderr)
+            return False
+    return True
+
+
 def process_image(
     input_path: Path,
     output_dir: Path,
     sizes: list[tuple[int, int]],
     convert_to: str | None = None,
+    file_size: tuple[str, int] | None = None,
 ) -> bool:
     """Create all outputs for one image. Return False if anything failed."""
     if not os.path.exists(input_path):
@@ -171,6 +279,15 @@ def process_image(
             print(f"[FAIL] {out_name} — {e}", file=sys.stderr)
             success = False
 
+    if file_size:
+        # The smallest image leaves the most room for padding
+        target_w, target_h = min(sizes, key=lambda size: size[0] * size[1])
+        result = cover_crop(img, target_w, target_h)
+        if not save_limit_images(
+            result, output_dir, ext, output_format, save_options, file_size
+        ):
+            success = False
+
     return success
 
 
@@ -193,6 +310,22 @@ def parse_sizes(value: str) -> list[tuple[int, int]]:
     return sizes
 
 
+def parse_file_size(value: str) -> tuple[str, int]:
+    """Parse "5MB" into a label for file names and a number of bytes."""
+    match = re.fullmatch(r"([0-9]{1,9})(B|KB|MB)?", value.strip().upper())
+    if not match:
+        raise argparse.ArgumentTypeError(
+            f"invalid file size '{value}', expected e.g. 5MB, 500KB or 5000000"
+        )
+    unit = match[2] or "B"
+    size = int(match[1]) * SIZE_UNITS[unit]
+    if not 1 <= size <= MAX_FILE_SIZE:
+        raise argparse.ArgumentTypeError(
+            f"invalid file size '{value}', must be from 1 byte to 500MB"
+        )
+    return f"{int(match[1])}{unit}", size
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Resize images to exact dimensions for upload testing.",
@@ -210,6 +343,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--format", choices=["jpg", "png", "webp"],
         help="convert outputs to this format (default: same as the source)",
+    )
+    parser.add_argument(
+        "--file-size", type=parse_file_size, metavar="SIZE",
+        help="also create images just under, exactly at and just over this file size, "
+        "e.g. 5MB, 500KB or 5000000 (1MB = 1024*1024 bytes)",
     )
     parser.add_argument(
         "--output", type=Path, metavar="DIR",
@@ -246,7 +384,9 @@ def main():
         if index > 0:
             print()
         output_dir = pick_output_dir(path, args.output, used_dirs)
-        if not process_image(path, output_dir, args.sizes, args.format):
+        if not process_image(
+            path, output_dir, args.sizes, args.format, args.file_size
+        ):
             failed.append(path)
 
     if failed:

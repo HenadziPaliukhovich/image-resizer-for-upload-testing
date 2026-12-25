@@ -1,11 +1,13 @@
 """TC-O: Several inputs and command line options."""
 
+import io
 import subprocess
 import sys
 from pathlib import Path
 from PIL import Image, ImageCms
 import pytest
 
+import resize
 from tests.conftest import RESIZE_SCRIPT, TARGET_SIZES, make_image
 
 
@@ -152,3 +154,109 @@ def test_unknown_format(tmp_path):
     assert result.returncode == 2
     assert "invalid choice" in result.stderr
     assert names(tmp_path) == {"photo.jpg"}
+
+
+# TC-O-12 — files just under, exactly at and just over the limit
+@pytest.mark.parametrize("fmt,step", [("jpg", 1), ("png", 1), ("webp", 2)])
+@pytest.mark.parametrize(
+    "value,label,limit",
+    [("5mb", "5MB", 5 * 1024 * 1024), ("500KB", "500KB", 500 * 1024),
+     ("5000000", "5000000B", 5_000_000)],
+)
+def test_file_size(tmp_path, fmt, step, value, label, limit):
+    src = make_image(tmp_path / "photo.jpg", 800, 600)
+    result = run(src, "--format", fmt, "--file-size", value)
+    assert result.returncode == 0, result.stderr
+    out = tmp_path / "photo_resized"
+    assert len(names(out)) == 4 + 3
+    with Image.open(out / f"400x300.{fmt}") as img:
+        pixels = img.convert("RGB").tobytes()
+    for name, size in [("under", limit - step), ("exact", limit), ("over", limit + step)]:
+        path = out / f"{label}_{name}.{fmt}"
+        assert path.stat().st_size == size
+        assert f"[OK] {path.name} — verified 400x300, {size} bytes" in result.stdout
+        with Image.open(path) as img:
+            img.verify()
+        with Image.open(path) as img:
+            assert img.size == (400, 300)
+            assert img.convert("RGB").tobytes() == pixels
+
+
+# TC-O-13 — padding around the segment/chunk size limits stays exact and readable
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
+def test_padding_boundaries(fmt):
+    img = Image.effect_noise((64, 48), 50).convert("RGB")
+    buffer = io.BytesIO()
+    options = {"exif": Image.Exif()} if fmt == "WEBP" else {}
+    img.save(buffer, fmt, **options)
+    data = buffer.getvalue()
+    with Image.open(io.BytesIO(data)) as original:
+        pixels = original.tobytes()
+
+    step = 2 if fmt == "WEBP" else 1
+    paddings = [0, *range(12, 30, step)]
+    for limit in (65537, 1024 * 1024):
+        start = limit - 1 if limit % 2 else limit
+        paddings += range(start - 14, start + 16, step)
+    for padding in paddings:
+        padded = resize.pad_image(data, fmt, len(data) + padding)
+        assert len(padded) == len(data) + padding
+        with Image.open(io.BytesIO(padded)) as result:
+            assert result.tobytes() == pixels
+
+
+# TC-O-14 — the image does not fit into the requested file size
+def test_file_size_too_small(tmp_path):
+    src = make_image(tmp_path / "photo.jpg", 800, 600)
+    result = run(src, "--file-size", "100B")
+    assert result.returncode == 1
+    assert "[FAIL] 100B_under.jpg — image takes" in result.stderr
+    assert result.stdout.count("[OK]") == 4
+
+
+# TC-O-15 — odd limit is impossible for WebP
+def test_file_size_odd_webp(tmp_path):
+    src = make_image(tmp_path / "photo.jpg", 800, 600)
+    result = run(src, "--format", "webp", "--file-size", "500001")
+    assert result.returncode == 1
+    assert "WebP files have an even size" in result.stderr
+
+
+# TC-O-16 — formats without a padding method
+def test_file_size_unsupported_format(tmp_path):
+    src = make_image(tmp_path / "photo.gif", 800, 600, fmt="GIF")
+    result = run(src, "--file-size", "5MB")
+    assert result.returncode == 1
+    assert "supports only JPG, PNG and WebP" in result.stderr
+
+
+# TC-O-17 — invalid file sizes are rejected
+@pytest.mark.parametrize("value", ["", "0", "-5MB", "1.5MB", "5GB", "501MB", "MB"])
+def test_invalid_file_size(tmp_path, value):
+    src = make_image(tmp_path / "photo.jpg", 800, 600)
+    result = run(src, f"--file-size={value}")
+    assert result.returncode == 2
+    assert "invalid file size" in result.stderr
+    assert names(tmp_path) == {"photo.jpg"}
+
+
+# TC-O-18 — all options together, on a folder
+def test_all_options_together(tmp_path):
+    src = tmp_path / "in"
+    src.mkdir()
+    make_image(src / "a.jpg", 800, 600)
+    make_image(src / "b.png", 800, 600, fmt="PNG")
+    out = tmp_path / "out"
+    result = run(
+        src, "--sizes", "500x500,64x48", "--format", "png",
+        "--file-size", "100KB", "--output", out,
+    )
+    assert result.returncode == 0, result.stderr
+    expected = {
+        "500x500.png", "64x48.png",
+        "100KB_under.png", "100KB_exact.png", "100KB_over.png",
+    }
+    assert names(out / "a_resized") == expected
+    assert names(out / "b_resized") == expected
+    with Image.open(out / "a_resized" / "100KB_exact.png") as img:
+        assert img.size == (64, 48)
