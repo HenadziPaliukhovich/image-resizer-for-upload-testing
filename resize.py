@@ -8,11 +8,10 @@ Generates 4 cover-cropped output images next to the source file.
 """
 
 import sys
-import os
 from pathlib import Path
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps
 except ImportError:
     print("ERROR: Pillow is not installed. Run: pip install Pillow", file=sys.stderr)
     sys.exit(1)
@@ -23,6 +22,23 @@ TARGET_SIZES = [
     (800, 600),
     (400, 300),
 ]
+
+JPEG_QUALITY = 95
+
+
+def prepare_image(img: Image.Image, is_jpeg: bool) -> Image.Image:
+    """Apply EXIF orientation and convert to a mode that resizes and saves cleanly."""
+    img = ImageOps.exif_transpose(img)
+    if img.mode in ("1", "L", "P", "RGB") and "transparency" in img.info:
+        img = img.convert("RGBA")
+    elif img.mode == "P":
+        img = img.convert("RGB")
+    if is_jpeg and img.mode in ("LA", "RGBA"):
+        # JPEG has no alpha channel: flatten on white
+        img = img.convert("RGBA")
+        background = Image.new("RGBA", img.size, "white")
+        img = Image.alpha_composite(background, img).convert("RGB")
+    return img
 
 
 def cover_crop(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -52,16 +68,19 @@ def main():
         print(f"ERROR: Path is a directory, not a file: {input_path}", file=sys.stderr)
         sys.exit(1)
 
+    ext = input_path.suffix
+    is_jpeg = Image.registered_extensions().get(ext.lower()) == "JPEG"
+
     try:
         img = Image.open(input_path)
         img.verify()
         img = Image.open(input_path)  # reopen after verify
+        img = prepare_image(img, is_jpeg)
     except Exception as e:
         print(f"ERROR: Unsupported or invalid image format — {e}", file=sys.stderr)
         sys.exit(1)
 
     src_w, src_h = img.size
-    ext = input_path.suffix
     stem = input_path.stem
     output_dir = input_path.parent / f"{stem}_resized"
 
@@ -75,16 +94,21 @@ def main():
     print(f"Output folder: {output_dir.resolve()}")
     print()
 
+    save_options = {"quality": JPEG_QUALITY} if is_jpeg else {}
     success = True
     for target_w, target_h in TARGET_SIZES:
         out_name = f"{target_w}x{target_h}{ext}"
         out_path = output_dir / out_name
         try:
             result = cover_crop(img.copy(), target_w, target_h)
-            result.save(out_path)
+            result.save(out_path, **save_options)
             # Verify saved file
             with Image.open(out_path) as saved:
                 actual_w, actual_h = saved.size
+            if (actual_w, actual_h) != (target_w, target_h):
+                raise ValueError(
+                    f"expected {target_w}x{target_h}, got {actual_w}x{actual_h}"
+                )
             print(f"[OK] {out_name} — verified {actual_w}x{actual_h}")
         except Exception as e:
             print(f"[FAIL] {out_name} — {e}", file=sys.stderr)

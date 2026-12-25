@@ -7,7 +7,7 @@ No internet access required. Runs on macOS and Linux.
 ## Requirements
 
 ```bash
-pip install Pillow
+pip install -r requirements.txt
 ```
 
 ## Usage
@@ -29,19 +29,26 @@ Output subfolder `<name>_resized/` is created next to the source file, containin
 
 - Aspect ratio is preserved via **cover-style resize**
 - Image is cropped from the **center** to exact target dimensions
+- EXIF orientation is applied first, so rotated phone photos come out upright (the printed source size is the upright size)
 - Output extension matches the input file extension
-- Actual saved dimensions are verified and printed after each file
+- JPEG output is saved at quality 95; transparent areas are flattened on white
+- PNG transparency is preserved
+- Actual saved dimensions are compared with the target and printed after each file
+
+## Supported Formats
+
+JPG and PNG are the supported formats. Other formats that Pillow can both read and write (GIF, WebP, BMP, TIFF) are accepted too, but only the **first frame** of an animated or multi-page file is kept.
 
 ## Example Output
 
 ```
 Source: /home/user/test/photo.jpg (3840x2160)
-Output folder: /home/user/test/photo_resized/
+Output folder: /home/user/test/photo_resized
 
 [OK] 1920x1080.jpg — verified 1920x1080
-[OK] 1280x720.jpg  — verified 1280x720
-[OK] 800x600.jpg   — verified 800x600
-[OK] 400x300.jpg   — verified 400x300
+[OK] 1280x720.jpg — verified 1280x720
+[OK] 800x600.jpg — verified 800x600
+[OK] 400x300.jpg — verified 400x300
 ```
 
 ## Error Handling
@@ -50,3 +57,11 @@ Output folder: /home/user/test/photo_resized/
 - Exits with code 1 if path is a directory
 - Exits with code 1 if format is unsupported
 - Exits with code 1 if output cannot be written
+- Exits with code 1 if a saved file does not have the target dimensions
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest tests/ -v
+```

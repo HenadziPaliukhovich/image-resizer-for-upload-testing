@@ -6,13 +6,13 @@ from pathlib import Path
 from PIL import Image
 import pytest
 
-from tests.conftest import TARGET_SIZES, make_image
+from tests.conftest import RESIZE_SCRIPT, TARGET_SIZES, make_image
 
 
 def run(path: Path):
     """Run resize.py and return CompletedProcess."""
     result = subprocess.run(
-        [sys.executable, "resize.py", str(path)],
+        [sys.executable, RESIZE_SCRIPT, str(path)],
         capture_output=True,
         text=True,
     )
@@ -145,7 +145,83 @@ def test_absolute_path(jpg_landscape):
     assert result.returncode == 0
 
 
-# TC-P-19 — exit code 0 on success
+# TC-P-19 — relative path
+def test_relative_path(jpg_landscape):
+    result = subprocess.run(
+        [sys.executable, RESIZE_SCRIPT, f"./{jpg_landscape.name}"],
+        capture_output=True,
+        text=True,
+        cwd=jpg_landscape.parent,
+    )
+    assert result.returncode == 0
+    assert output_dir(jpg_landscape).is_dir()
+
+
+# All TC-P — exit code 0 on success
 def test_exit_code_zero(jpg_landscape):
     result = run(jpg_landscape)
     assert result.returncode == 0
+
+
+# TC-P-20 — EXIF orientation applied
+def test_exif_orientation_applied(tmp_path):
+    # Stored as landscape (red left, blue right); orientation 6 displays it
+    # rotated 90° clockwise: portrait with red on top, blue at the bottom
+    src = tmp_path / "phone.jpg"
+    img = Image.new("RGB", (1600, 1200), "red")
+    img.paste("blue", (800, 0, 1600, 1200))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    img.save(src, exif=exif)
+
+    result = run(src)
+    assert result.returncode == 0
+    assert "(1200x1600)" in result.stdout
+    for w, h in TARGET_SIZES:
+        with Image.open(output_dir(src) / f"{w}x{h}.jpg") as out:
+            assert out.size == (w, h)
+            assert out.getexif().get(0x0112, 1) == 1
+            for x in (5, w - 5):
+                r, _, b = out.getpixel((x, 5))
+                assert r > 200 and b < 50, "top must be red"
+                r, _, b = out.getpixel((x, h - 5))
+                assert b > 200 and r < 50, "bottom must be blue"
+
+
+# TC-P-21 — transparent image data with .jpg extension is flattened on white
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+def test_transparent_data_with_jpg_extension(tmp_path, mode):
+    src = tmp_path / "actually_png.jpg"
+    img = Image.new("RGBA", (800, 600), (0, 0, 0, 0))
+    img.paste((0, 0, 0, 255), (400, 0, 800, 600))
+    img.convert(mode).save(src, format="PNG")
+
+    result = run(src)
+    assert result.returncode == 0, result.stderr
+    for w, h in TARGET_SIZES:
+        with Image.open(output_dir(src) / f"{w}x{h}.jpg") as out:
+            assert out.format == "JPEG"
+            assert out.size == (w, h)
+            assert min(out.convert("RGB").getpixel((5, h // 2))) > 240
+            assert max(out.convert("RGB").getpixel((w - 5, h // 2))) < 15
+
+
+# TC-P-22 — palette PNG is resized smoothly and keeps transparency
+def test_palette_png_quality_and_transparency(tmp_path):
+    src = tmp_path / "palette.png"
+    img = Image.new("P", (1000, 700), 0)
+    img.putpalette([0, 0, 0, 255, 0, 0, 0, 0, 255])
+    img.paste(1, (300, 0, 701, 700))
+    img.paste(2, (701, 0, 1000, 700))
+    img.save(src, transparency=0)
+
+    result = run(src)
+    assert result.returncode == 0
+    for w, h in TARGET_SIZES:
+        with Image.open(output_dir(src) / f"{w}x{h}.png") as out:
+            assert out.mode == "RGBA"
+            assert out.getpixel((5, h // 2))[3] == 0
+            assert out.getpixel((w // 2, h // 2)) == (255, 0, 0, 255)
+            # Interpolated edge: colours that are not in the source palette
+            row = {out.getpixel((x, h // 2)) for x in range(w // 2, w)}
+            assert row - {(255, 0, 0, 255), (0, 0, 255, 255)}
