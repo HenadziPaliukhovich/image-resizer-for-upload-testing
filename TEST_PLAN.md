@@ -2,7 +2,7 @@
 
 ## Scope
 
-CLI utility `resize.py` that takes one or more images or folders and produces resized output files (four per image by default).
+CLI utility `resize.py` that takes one or more images or folders and produces resized output files (four per image by default), or creates a set of files for testing an upload form.
 
 ---
 
@@ -103,9 +103,31 @@ Changed when several inputs were introduced (all three used to be errors with ex
 | TC-O-13 | Padding boundaries | Padding around the JPEG segment and PNG chunk limits | Exact size; pixels unchanged |
 | TC-O-14 | File size too small | `--file-size 100B` | Resized images created; `[FAIL]` for the limit files; exit code 1 |
 | TC-O-15 | Odd limit for WebP | `--format webp --file-size 500001` | Prints that WebP files have an even size; exit code 1 |
-| TC-O-16 | File size for another format | `photo.gif --file-size 5MB` | Prints supported formats; exit code 1 |
+| TC-O-16 | File size for another format | `photo.bmp --file-size 5MB` | Prints supported formats; exit code 1 |
 | TC-O-17 | Invalid file size | Empty, `0`, `-5MB`, `1.5MB`, `501MB`, ... | Prints `invalid file size`; nothing created; exit code 2 |
 | TC-O-18 | All options together | Folder with `--sizes`, `--format`, `--file-size`, `--output` | Exactly the expected files for each image |
+| TC-O-19 | File size for GIF | `photo.gif --file-size 300KB`; padding around the sub-block limit | Exact size; pixels unchanged; still one frame |
+| TC-O-20 | No image, but an option | `--sizes 500x500 --format png` | `sample_resized/` created from a generated picture |
+
+TC-O-16 used a GIF before GIF padding was added.
+
+---
+
+## TC-F: Upload Form Set
+
+TC-F-01..03 upload every file to a local HTTP server that enforces the rules, and compare its answers with `index.csv`.
+
+| ID | Title | Input | Expected Result |
+|----|-------|-------|-----------------|
+| TC-F-01 | Form that follows its rules | `--accept jpg,png --min 300x300 --max 4000x4000 --file-size 5MB` | 40 files, all listed in the index; every answer is the expected one |
+| TC-F-02 | Form that forgets one rule | Same set; the server skips the extension, size, damage, content, minimum or maximum check | Only the files for that rule get an unexpected answer |
+| TC-F-03 | Four formats, own photo, low odd limit | `photo.png --accept webp,gif,png,JPEG --min 1x500 --max 1500x900 --file-size 100001` | Every answer is the expected one; no exact file for WebP |
+| TC-F-04 | Only formats known | `--accept png` | No files for the missing limits |
+| TC-F-05 | Set already exists | Run twice | Second run fails with exit code 1; the index is kept |
+| TC-F-06 | Limit too small | `--accept jpg --file-size 100B` | `[FAIL]` for images; exit code 1; the index lists created files only |
+| TC-F-07 | Wrong options | Unknown format, `--min` alone, `--min` over `--max`, `--accept` with `--sizes` or a folder | Exit code 2; nothing created |
+| TC-F-08 | Broken source | `broken.jpg --accept jpg` | Prints `Cannot read image`; exit code 1; nothing created |
+| TC-F-09 | Tiny source, one allowed size | 1x1 source, `--min 500x500 --max 500x500` | Set created |
 
 ---
 
@@ -132,4 +154,6 @@ Changed when several inputs were introduced (all three used to be errors with ex
 | Error + exit code 2 for wrong command line | TC-N-07, TC-O-07, TC-O-11, TC-O-17 |
 | Several files and folders in one run | TC-O-01..04, TC-N-08 |
 | Custom sizes, format and output folder | TC-O-05..11, TC-O-18 |
-| Files around the upload size limit | TC-O-12..18 |
+| Files around the upload size limit | TC-O-12..19 |
+| Full set for testing a form, with expected results | TC-F-01..09 |
+| Works without a source image | TC-O-20, TC-F-01 |

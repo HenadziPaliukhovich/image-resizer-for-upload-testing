@@ -21,6 +21,7 @@ env/
 
 # Test output images
 *_resized/
+*_form_test/
 
 # IDE
 .idea/

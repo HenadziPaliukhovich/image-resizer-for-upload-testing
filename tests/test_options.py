@@ -224,10 +224,41 @@ def test_file_size_odd_webp(tmp_path):
 
 # TC-O-16 — formats without a padding method
 def test_file_size_unsupported_format(tmp_path):
-    src = make_image(tmp_path / "photo.gif", 800, 600, fmt="GIF")
+    src = make_image(tmp_path / "photo.bmp", 800, 600, fmt="BMP")
     result = run(src, "--file-size", "5MB")
     assert result.returncode == 1
-    assert "supports only JPG, PNG and WebP" in result.stderr
+    assert "supports only JPG, PNG, GIF and WebP" in result.stderr
+
+
+# TC-O-19 — GIF sources can be padded too, around the sub-block size limit
+def test_file_size_gif(tmp_path):
+    src = make_image(tmp_path / "photo.gif", 800, 600, fmt="GIF")
+    result = run(src, "--file-size", "300KB")
+    assert result.returncode == 0, result.stderr
+    out = tmp_path / "photo_resized"
+    assert (out / "300KB_exact.gif").stat().st_size == 300 * 1024
+    data = (out / "400x300.gif").read_bytes()
+    with Image.open(io.BytesIO(data)) as original:
+        pixels = original.convert("RGB").tobytes()
+    for padding in [0, *range(17, 40), *range(260, 290), *range(520, 545)]:
+        padded = resize.pad_image(data, "GIF", len(data) + padding)
+        assert len(padded) == len(data) + padding
+        with Image.open(io.BytesIO(padded)) as img:
+            assert img.n_frames == 1
+            assert img.convert("RGB").tobytes() == pixels
+
+
+# TC-O-20 — an option without an image uses a generated picture
+def test_generated_source(tmp_path):
+    result = subprocess.run(
+        [sys.executable, RESIZE_SCRIPT, "--sizes", "500x500", "--format", "png"],
+        capture_output=True, text=True, cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    assert names(tmp_path) == {"sample_resized"}
+    with Image.open(tmp_path / "sample_resized" / "500x500.png") as img:
+        assert img.size == (500, 500)
+        assert len(img.getcolors(1 << 20)) > 10
 
 
 # TC-O-17 — invalid file sizes are rejected
