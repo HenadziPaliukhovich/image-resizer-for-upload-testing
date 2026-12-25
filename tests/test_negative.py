@@ -26,10 +26,11 @@ def test_nonexistent_path():
 
 
 # TC-N-02
-def test_directory_as_argument(tmp_path):
+def test_folder_without_images(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello")
     result = run(str(tmp_path))
     assert result.returncode == 1
-    assert "directory" in result.stderr.lower()
+    assert "no images found in folder" in result.stderr.lower()
 
 
 # TC-N-03
@@ -69,19 +70,22 @@ def test_zero_byte_file(tmp_path):
 # TC-N-07
 def test_no_arguments():
     result = run()
-    assert result.returncode == 1
+    assert result.returncode == 2
     assert "usage" in result.stderr.lower()
 
 
-# TC-N-08
-def test_too_many_arguments(tmp_path):
-    f1 = tmp_path / "a.jpg"
-    f2 = tmp_path / "b.jpg"
-    f1.write_bytes(b"x")
-    f2.write_bytes(b"x")
-    result = run(str(f1), str(f2))
+# TC-N-08 — one broken file does not stop the others
+def test_failed_file_does_not_stop_others(tmp_path):
+    first = make_image(tmp_path / "a.jpg", 800, 600)
+    broken = tmp_path / "b.jpg"
+    broken.write_bytes(b"x")
+    missing = tmp_path / "missing.jpg"
+    last = make_image(tmp_path / "c.jpg", 800, 600)
+    result = run(str(first), str(broken), str(missing), str(last))
     assert result.returncode == 1
-    assert "usage" in result.stderr.lower()
+    assert len(list((tmp_path / "a_resized").iterdir())) == 4
+    assert len(list((tmp_path / "c_resized").iterdir())) == 4
+    assert f"Failed inputs: {broken}, {missing}\n" in result.stderr
 
 
 # TC-N-09 — output folder cannot be created

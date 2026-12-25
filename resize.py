@@ -2,11 +2,13 @@
 """Image Resizer for Upload Testing.
 
 Usage:
-    python resize.py <image_path>
+    python resize.py <image_or_folder> [...] [--output DIR]
 
-Generates 4 cover-cropped output images next to the source file.
+Generates 4 cover-cropped output images per source file, next to it by default.
 """
 
+import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -24,6 +26,9 @@ TARGET_SIZES = [
 ]
 
 JPEG_QUALITY = 95
+
+# Files picked up when a folder is given
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
 
 # Colour space named in the ICC profile header for each image mode
 ICC_COLOR_SPACES = {
@@ -69,20 +74,38 @@ def cover_crop(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
     return img.crop((left, top, left + target_w, top + target_h))
 
 
-def main():
-    if len(sys.argv) != 2:
-        print("Usage: python resize.py <image_path>", file=sys.stderr)
-        sys.exit(1)
+def find_images(folder: Path) -> list[Path]:
+    """Return images directly inside the folder, without subfolders and hidden files."""
+    return sorted(
+        path
+        for path in folder.iterdir()
+        if path.suffix.lower() in IMAGE_EXTENSIONS
+        and not path.name.startswith(".")
+        and path.is_file()
+    )
 
-    input_path = Path(sys.argv[1])
 
-    if not input_path.exists():
+def pick_output_dir(input_path: Path, output_root: Path | None, used: set[str]) -> Path:
+    """Return <stem>_resized, numbered if another input of this run already has it."""
+    root = output_root or input_path.parent
+    name = f"{input_path.stem}_resized"
+    number = 1
+    while True:
+        output_dir = root / name
+        # casefold: Photo and photo are the same folder on macOS
+        key = os.path.abspath(output_dir).casefold()
+        if key not in used:
+            used.add(key)
+            return output_dir
+        number += 1
+        name = f"{input_path.stem}_{number}_resized"
+
+
+def process_image(input_path: Path, output_dir: Path) -> bool:
+    """Create all outputs for one image. Return False if anything failed."""
+    if not os.path.exists(input_path):
         print(f"ERROR: Path does not exist: {input_path}", file=sys.stderr)
-        sys.exit(1)
-
-    if input_path.is_dir():
-        print(f"ERROR: Path is a directory, not a file: {input_path}", file=sys.stderr)
-        sys.exit(1)
+        return False
 
     ext = input_path.suffix
     is_jpeg = Image.registered_extensions().get(ext.lower()) == "JPEG"
@@ -95,17 +118,15 @@ def main():
         img = prepare_image(img, is_jpeg)
     except Exception as e:
         print(f"ERROR: Unsupported or invalid image format — {e}", file=sys.stderr)
-        sys.exit(1)
+        return False
 
     src_w, src_h = img.size
-    stem = input_path.stem
-    output_dir = input_path.parent / f"{stem}_resized"
 
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         print(f"ERROR: Cannot create output folder {output_dir} — {e}", file=sys.stderr)
-        sys.exit(1)
+        return False
 
     print(f"Source: {input_path.resolve()} ({src_w}x{src_h})")
     print(f"Output folder: {output_dir.resolve()}")
@@ -134,7 +155,59 @@ def main():
             print(f"[FAIL] {out_name} — {e}", file=sys.stderr)
             success = False
 
-    if not success:
+    return success
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Resize images to exact dimensions for upload testing.",
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "inputs", nargs="+", type=Path, metavar="image_or_folder",
+        help="image file, or folder with images (subfolders are skipped)",
+    )
+    parser.add_argument(
+        "--output", type=Path, metavar="DIR",
+        help="create the <name>_resized folders in DIR instead of next to the source",
+    )
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+
+    images = []
+    failed = []
+    for path in args.inputs:
+        if not os.path.isdir(path):
+            images.append(path)
+            continue
+        try:
+            found = find_images(path)
+        except OSError as e:
+            print(f"ERROR: Cannot read folder {path} — {e}", file=sys.stderr)
+            failed.append(path)
+            continue
+        if not found:
+            print(f"ERROR: No images found in folder: {path}", file=sys.stderr)
+            failed.append(path)
+        images.extend(found)
+
+    # The same file can be given twice, e.g. by name and inside a folder
+    images = list({os.path.abspath(path): path for path in images}.values())
+
+    used_dirs = set()
+    for index, path in enumerate(images):
+        if index > 0:
+            print()
+        if not process_image(path, pick_output_dir(path, args.output, used_dirs)):
+            failed.append(path)
+
+    if failed:
+        if len(images) > 1:
+            names = ", ".join(str(path) for path in failed)
+            print(f"ERROR: Failed inputs: {names}", file=sys.stderr)
         sys.exit(1)
 
 
