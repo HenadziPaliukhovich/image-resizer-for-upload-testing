@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "image-resizer-for-upload-testing"
+version = "1.0.0"
+description = "Creates image files for testing upload forms"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["Pillow>=10.0.0"]
+
+[project.scripts]
+image-resizer = "resize:main"
+
+[tool.setuptools]
+py-modules = ["resize"]

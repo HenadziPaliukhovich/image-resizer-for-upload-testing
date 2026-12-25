@@ -32,6 +32,13 @@ jobs:
       - name: Run tests
         run: pytest tests/ -v --tb=short
 
+      - name: Check the installed command
+        run: |
+          pip install .
+          cd "$RUNNER_TEMP"
+          image-resizer --accept jpg,png --min 300x300 --max 4000x4000 --file-size 5MB
+          test "$(wc -l < sample_form_test/index.csv)" -eq 41
+
       - name: Upload test results on failure
         if: failure()
         uses: actions/upload-artifact@v4
