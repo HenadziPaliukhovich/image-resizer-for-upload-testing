@@ -85,6 +85,10 @@ def main():
             # Verify saved file
             with Image.open(out_path) as saved:
                 actual_w, actual_h = saved.size
+            if (actual_w, actual_h) != (target_w, target_h):
+                raise ValueError(
+                    f"expected {target_w}x{target_h}, got {actual_w}x{actual_h}"
+                )
             print(f"[OK] {out_name} — verified {actual_w}x{actual_h}")
         except Exception as e:
             print(f"[FAIL] {out_name} — {e}", file=sys.stderr)
