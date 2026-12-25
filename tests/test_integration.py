@@ -5,7 +5,7 @@ import sys
 import re
 from pathlib import Path
 
-from tests.conftest import make_image
+from tests.conftest import RESIZE_SCRIPT, make_image
 
 
 # TC-I-01 — run as part of a shell script
@@ -13,7 +13,7 @@ def test_runs_in_shell_script(tmp_path):
     src = tmp_path / "test.jpg"
     make_image(src, 1920, 1080)
     script = tmp_path / "run.sh"
-    script.write_text(f"#!/bin/bash\npython3 resize.py {src}\n")
+    script.write_text(f'#!/bin/bash\n"{sys.executable}" "{RESIZE_SCRIPT}" "{src}"\n')
     script.chmod(0o755)
     result = subprocess.run(
         ["bash", str(script)],
@@ -26,7 +26,7 @@ def test_runs_in_shell_script(tmp_path):
 # TC-I-02 — exit code 1 propagates on failure
 def test_exit_code_propagates_on_failure():
     result = subprocess.run(
-        [sys.executable, "resize.py", "/nonexistent/file.jpg"],
+        [sys.executable, RESIZE_SCRIPT, "/nonexistent/file.jpg"],
         capture_output=True,
         text=True,
     )
@@ -38,7 +38,7 @@ def test_stdout_parseable(tmp_path):
     src = tmp_path / "parse_test.jpg"
     make_image(src, 1920, 1080)
     result = subprocess.run(
-        [sys.executable, "resize.py", str(src)],
+        [sys.executable, RESIZE_SCRIPT, str(src)],
         capture_output=True,
         text=True,
     )

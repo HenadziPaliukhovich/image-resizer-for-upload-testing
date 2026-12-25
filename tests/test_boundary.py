@@ -6,12 +6,12 @@ from pathlib import Path
 from PIL import Image
 import pytest
 
-from tests.conftest import TARGET_SIZES, make_image
+from tests.conftest import RESIZE_SCRIPT, TARGET_SIZES, make_image
 
 
 def run(path: Path):
     return subprocess.run(
-        [sys.executable, "resize.py", str(path)],
+        [sys.executable, RESIZE_SCRIPT, str(path)],
         capture_output=True,
         text=True,
     )

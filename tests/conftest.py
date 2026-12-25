@@ -62,4 +62,5 @@ def jpg_exact_1920(tmp_dir):
     return make_image(tmp_dir / "1920x1080.jpg", 1920, 1080)
 
 
+RESIZE_SCRIPT = str(Path(__file__).resolve().parent.parent / "resize.py")
 TARGET_SIZES = [(1920, 1080), (1280, 720), (800, 600), (400, 300)]

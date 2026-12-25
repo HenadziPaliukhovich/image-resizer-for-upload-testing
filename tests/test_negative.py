@@ -5,10 +5,12 @@ import sys
 from pathlib import Path
 import pytest
 
+from tests.conftest import RESIZE_SCRIPT
+
 
 def run(*args):
     return subprocess.run(
-        [sys.executable, "resize.py", *args],
+        [sys.executable, RESIZE_SCRIPT, *args],
         capture_output=True,
         text=True,
     )
