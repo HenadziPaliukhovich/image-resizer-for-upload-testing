@@ -3,10 +3,10 @@
 import subprocess
 import sys
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageCms
 import pytest
 
-from tests.conftest import RESIZE_SCRIPT, make_image
+from tests.conftest import RESIZE_SCRIPT, TARGET_SIZES, make_image
 
 
 def run(*args):
@@ -100,4 +100,44 @@ def test_invalid_sizes(tmp_path, sizes):
     result = run(src, f"--sizes={sizes}")
     assert result.returncode == 2
     assert "invalid size" in result.stderr
+    assert names(tmp_path) == {"photo.jpg"}
+
+
+# TC-O-08 — output conversion from every colour mode a source may have
+@pytest.mark.parametrize("fmt,expected", [("jpg", "JPEG"), ("png", "PNG"), ("webp", "WEBP")])
+@pytest.mark.parametrize(
+    "name,mode",
+    [("a.jpg", "RGB"), ("a.jpg", "CMYK"), ("a.jpg", "L"), ("a.png", "RGBA"),
+     ("a.png", "LA"), ("a.png", "P"), ("a.gif", "P"), ("a.webp", "RGBA")],
+)
+def test_format_conversion(tmp_path, name, mode, fmt, expected):
+    Image.new(mode, (800, 600)).save(tmp_path / name)
+    result = run(tmp_path / name, "--format", fmt)
+    assert result.returncode == 0, result.stderr
+    out = tmp_path / "a_resized"
+    assert names(out) == {f"{w}x{h}.{fmt}" for w, h in TARGET_SIZES}
+    with Image.open(out / f"400x300.{fmt}") as img:
+        img.load()
+        assert img.format == expected
+        assert img.size == (400, 300)
+
+
+# TC-O-09 — conversion keeps transparency and the ICC profile
+def test_conversion_keeps_transparency_and_profile(tmp_path):
+    src = tmp_path / "logo.png"
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    Image.new("RGBA", (800, 600), (0, 0, 0, 0)).save(src, icc_profile=profile)
+    result = run(src, "--format", "webp")
+    assert result.returncode == 0
+    with Image.open(tmp_path / "logo_resized" / "400x300.webp") as img:
+        assert img.convert("RGBA").getpixel((200, 150))[3] == 0
+        assert img.info["icc_profile"] == profile
+
+
+# TC-O-10 — unknown output format is rejected
+def test_unknown_format(tmp_path):
+    src = make_image(tmp_path / "photo.jpg", 800, 600)
+    result = run(src, "--format", "heic")
+    assert result.returncode == 2
+    assert "invalid choice" in result.stderr
     assert names(tmp_path) == {"photo.jpg"}

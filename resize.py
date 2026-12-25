@@ -2,7 +2,8 @@
 """Image Resizer for Upload Testing.
 
 Usage:
-    python resize.py <image_or_folder> [...] [--sizes WxH,WxH] [--output DIR]
+    python resize.py <image_or_folder> [...] [--sizes WxH,WxH]
+        [--format jpg|png|webp] [--output DIR]
 
 Generates cover-cropped output images per source file (4 by default), next to it.
 """
@@ -43,14 +44,16 @@ ICC_COLOR_SPACES = {
 }
 
 
-def prepare_image(img: Image.Image, is_jpeg: bool) -> Image.Image:
+def prepare_image(img: Image.Image, output_format: str | None) -> Image.Image:
     """Apply EXIF orientation and convert to a mode that resizes and saves cleanly."""
     img = ImageOps.exif_transpose(img)
     if img.mode in ("1", "L", "P", "RGB") and "transparency" in img.info:
         img = img.convert("RGBA")
     elif img.mode == "P":
         img = img.convert("RGB")
-    if is_jpeg and img.mode in ("LA", "RGBA"):
+    elif img.mode in ("CMYK", "YCbCr") and output_format in ("PNG", "WEBP"):
+        img = img.convert("RGB")
+    if output_format == "JPEG" and img.mode in ("LA", "RGBA"):
         # JPEG has no alpha channel: flatten on white
         img = img.convert("RGBA")
         background = Image.new("RGBA", img.size, "white")
@@ -60,9 +63,10 @@ def prepare_image(img: Image.Image, is_jpeg: bool) -> Image.Image:
 
 def matching_icc_profile(icc_profile: bytes | None, mode: str) -> bytes | None:
     """Return the profile unless it describes another colour space than the image."""
-    if icc_profile and icc_profile[16:20] == ICC_COLOR_SPACES.get(mode):
-        return icc_profile
-    return None
+    if icc_profile and mode in ICC_COLOR_SPACES:
+        if icc_profile[16:20] != ICC_COLOR_SPACES[mode]:
+            return None
+    return icc_profile
 
 
 def cover_crop(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -105,22 +109,25 @@ def pick_output_dir(input_path: Path, output_root: Path | None, used: set[str]) 
 
 
 def process_image(
-    input_path: Path, output_dir: Path, sizes: list[tuple[int, int]]
+    input_path: Path,
+    output_dir: Path,
+    sizes: list[tuple[int, int]],
+    convert_to: str | None = None,
 ) -> bool:
     """Create all outputs for one image. Return False if anything failed."""
     if not os.path.exists(input_path):
         print(f"ERROR: Path does not exist: {input_path}", file=sys.stderr)
         return False
 
-    ext = input_path.suffix
-    is_jpeg = Image.registered_extensions().get(ext.lower()) == "JPEG"
+    ext = f".{convert_to}" if convert_to else input_path.suffix
+    output_format = Image.registered_extensions().get(ext.lower())
 
     try:
         img = Image.open(input_path)
         img.verify()
         img = Image.open(input_path)  # reopen after verify
         icc_profile = img.info.get("icc_profile")
-        img = prepare_image(img, is_jpeg)
+        img = prepare_image(img, output_format)
     except Exception as e:
         print(f"ERROR: Unsupported or invalid image format — {e}", file=sys.stderr)
         return False
@@ -138,8 +145,9 @@ def process_image(
     print()
 
     save_options = {}
-    if is_jpeg:
+    if output_format == "JPEG":
         save_options["quality"] = JPEG_QUALITY
+    if output_format in ("JPEG", "PNG", "WEBP"):
         save_options["icc_profile"] = matching_icc_profile(icc_profile, img.mode)
     success = True
     for target_w, target_h in sizes:
@@ -197,6 +205,10 @@ def parse_args() -> argparse.Namespace:
         "(default: 1920x1080,1280x720,800x600,400x300)",
     )
     parser.add_argument(
+        "--format", choices=["jpg", "png", "webp"],
+        help="convert outputs to this format (default: same as the source)",
+    )
+    parser.add_argument(
         "--output", type=Path, metavar="DIR",
         help="create the <name>_resized folders in DIR instead of next to the source",
     )
@@ -231,7 +243,7 @@ def main():
         if index > 0:
             print()
         output_dir = pick_output_dir(path, args.output, used_dirs)
-        if not process_image(path, output_dir, args.sizes):
+        if not process_image(path, output_dir, args.sizes, args.format):
             failed.append(path)
 
     if failed:
