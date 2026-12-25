@@ -1,6 +1,7 @@
 # Acceptance Report — Image Resizer for Upload Testing
 
 > Date: 2026-08-05  
+> Updated: 2026-12-25 — several inputs and options added, checked by automated tests; the sign-off below is from the first version  
 > Reviewer: HenadziPaliukhovich  
 > Repo: https://github.com/HenadziPaliukhovich/image-resizer-for-upload-testing
 
@@ -12,19 +13,24 @@
 
 | # | Criterion | Status | Evidence |
 |---|-----------|--------|----------|
-| F-01 | Tool accepts exactly one input image file per run | ✅ PASS | `resize.py` arg check; TC-N-07, TC-N-08 |
-| F-02 | Input provided as CLI argument | ✅ PASS | `sys.argv[1]`; TC-P-18, TC-P-19 |
+| F-01 | Tool accepts one or more image files or folders per run (was: exactly one file) | ✅ PASS | TC-O-01..04, TC-N-07, TC-N-08 |
+| F-02 | Input provided as CLI argument | ✅ PASS | `parse_args()`; TC-P-18, TC-P-19 |
 | F-03 | Supports JPG and PNG as minimum | ✅ PASS | TC-P-01, TC-P-02, TC-P-12; other formats: see README |
-| F-04 | Non-existent path → error + stop | ✅ PASS | TC-N-01 |
-| F-05 | Directory as path → error + stop | ✅ PASS | TC-N-02 |
+| F-04 | Non-existent path → error, other inputs continue | ✅ PASS | TC-N-01 |
+| F-05 | Folder without images → error (was: any directory is an error) | ✅ PASS | TC-N-02 |
 | F-06 | Output subfolder `<name>_resized` next to source | ✅ PASS | TC-P-10, TC-P-11 |
-| F-07 | Generates exactly 4 output files | ✅ PASS | TC-P-09 |
+| F-07 | Generates exactly 4 output files by default | ✅ PASS | TC-P-09 |
 | F-08 | Output: 1920×1080 | ✅ PASS | TC-P-05 |
 | F-09 | Output: 1280×720 | ✅ PASS | TC-P-06 |
 | F-10 | Output: 800×600 | ✅ PASS | TC-P-07 |
 | F-11 | Output: 400×300 | ✅ PASS | TC-P-08 |
 | F-12 | Files named `<W>x<H><ext>` | ✅ PASS | TC-P-09 |
-| F-13 | Extension matches source | ✅ PASS | TC-P-12 |
+| F-13 | Extension matches source by default | ✅ PASS | TC-P-12 |
+| F-14 | Inputs with the same name get separate output folders | ✅ PASS | TC-O-04, TC-O-05 |
+| F-15 | `--sizes`: custom sizes with validation | ✅ PASS | TC-O-06, TC-O-07 |
+| F-16 | `--format`: conversion to JPG, PNG, WebP | ✅ PASS | TC-O-08..11 |
+| F-17 | `--output`: custom output folder | ✅ PASS | TC-O-05 |
+| F-18 | `--file-size`: valid images just under, at and over the limit | ✅ PASS | TC-O-12..17 |
 
 ### Image Processing Rules
 
@@ -34,6 +40,7 @@
 | P-02 | Image fills target canvas entirely | ✅ PASS | `scale = max(w_ratio, h_ratio)` logic |
 | P-03 | Center crop when ratios differ | ✅ PASS | `left = (new_w - target_w) // 2` |
 | P-04 | Exact pixel dimensions for all 4 outputs | ✅ PASS | TC-P-05..08, TC-B-01..03 |
+| P-05 | ICC profile preserved | ✅ PASS | TC-P-23, TC-P-24, TC-O-09 |
 
 ### Verification & Logging
 
@@ -43,12 +50,13 @@
 | V-02 | Compares with target and prints verified dimensions per file | ✅ PASS | TC-P-13, TC-N-11 |
 | V-03 | Prints source path and original dimensions | ✅ PASS | TC-P-14 |
 | V-04 | Prints output folder path | ✅ PASS | TC-P-15 |
+| V-05 | Compares the byte size of `--file-size` outputs with the target | ✅ PASS | TC-O-12 |
 
 ### Error Handling
 
 | # | Criterion | Status | Evidence |
 |---|-----------|--------|----------|
-| E-01 | Non-zero exit code on invalid input | ✅ PASS | TC-N-01..08 |
+| E-01 | Non-zero exit code on invalid input (1: failed input, 2: wrong command line) | ✅ PASS | TC-N-01..08, TC-O-07, TC-O-11, TC-O-17 |
 | E-02 | Non-zero exit code if output cannot be written | ✅ PASS | TC-N-09 |
 | E-03 | Human-readable error for unsupported format | ✅ PASS | TC-N-03, TC-N-04, TC-N-05 |
 | E-04 | Human-readable error for filesystem failure | ✅ PASS | TC-N-09 |
@@ -74,7 +82,7 @@ image-resizer-for-upload-testing/
 ├── requirements.txt       # Pillow>=10.0.0
 ├── requirements-dev.txt   # Runtime deps + pytest
 ├── README.md              # Usage documentation
-├── TEST_PLAN.md           # 43 test cases across 4 groups
+├── TEST_PLAN.md           # 63 test cases across 5 groups
 ├── ACCEPTANCE.md          # This document
 ├── .gitignore
 ├── .github/
@@ -82,9 +90,10 @@ image-resizer-for-upload-testing/
 │       └── ci.yml             # GitHub Actions: pytest on push/PR
 └── tests/
     ├── conftest.py            # Shared fixtures
-    ├── test_positive.py       # TC-P: 25 tests
+    ├── test_positive.py       # TC-P: 27 tests
     ├── test_negative.py       # TC-N: 11 tests
     ├── test_boundary.py       # TC-B: 7 tests
+    ├── test_options.py        # TC-O: 66 tests
     └── test_integration.py    # TC-I: 3 tests
 ```
 
