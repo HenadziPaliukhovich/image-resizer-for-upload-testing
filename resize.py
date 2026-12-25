@@ -2,13 +2,14 @@
 """Image Resizer for Upload Testing.
 
 Usage:
-    python resize.py <image_or_folder> [...] [--output DIR]
+    python resize.py <image_or_folder> [...] [--sizes WxH,WxH] [--output DIR]
 
-Generates 4 cover-cropped output images per source file, next to it by default.
+Generates cover-cropped output images per source file (4 by default), next to it.
 """
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -24,6 +25,8 @@ TARGET_SIZES = [
     (800, 600),
     (400, 300),
 ]
+
+MAX_SIDE = 8000
 
 JPEG_QUALITY = 95
 
@@ -101,7 +104,9 @@ def pick_output_dir(input_path: Path, output_root: Path | None, used: set[str]) 
         name = f"{input_path.stem}_{number}_resized"
 
 
-def process_image(input_path: Path, output_dir: Path) -> bool:
+def process_image(
+    input_path: Path, output_dir: Path, sizes: list[tuple[int, int]]
+) -> bool:
     """Create all outputs for one image. Return False if anything failed."""
     if not os.path.exists(input_path):
         print(f"ERROR: Path does not exist: {input_path}", file=sys.stderr)
@@ -137,7 +142,7 @@ def process_image(input_path: Path, output_dir: Path) -> bool:
         save_options["quality"] = JPEG_QUALITY
         save_options["icc_profile"] = matching_icc_profile(icc_profile, img.mode)
     success = True
-    for target_w, target_h in TARGET_SIZES:
+    for target_w, target_h in sizes:
         out_name = f"{target_w}x{target_h}{ext}"
         out_path = output_dir / out_name
         try:
@@ -158,6 +163,25 @@ def process_image(input_path: Path, output_dir: Path) -> bool:
     return success
 
 
+def parse_sizes(value: str) -> list[tuple[int, int]]:
+    """Parse "1920x1080,500x500" into a list of sizes without duplicates."""
+    sizes = []
+    for item in value.split(","):
+        match = re.fullmatch(r"([0-9]{1,9})x([0-9]{1,9})", item.strip().lower())
+        if not match:
+            raise argparse.ArgumentTypeError(
+                f"invalid size '{item}', expected WIDTHxHEIGHT, e.g. 1920x1080"
+            )
+        size = (int(match[1]), int(match[2]))
+        if min(size) < 1 or max(size) > MAX_SIDE:
+            raise argparse.ArgumentTypeError(
+                f"invalid size '{item}', each side must be from 1 to {MAX_SIDE}"
+            )
+        if size not in sizes:
+            sizes.append(size)
+    return sizes
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Resize images to exact dimensions for upload testing.",
@@ -166,6 +190,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "inputs", nargs="+", type=Path, metavar="image_or_folder",
         help="image file, or folder with images (subfolders are skipped)",
+    )
+    parser.add_argument(
+        "--sizes", type=parse_sizes, default=TARGET_SIZES, metavar="WxH,WxH",
+        help="comma-separated output sizes "
+        "(default: 1920x1080,1280x720,800x600,400x300)",
     )
     parser.add_argument(
         "--output", type=Path, metavar="DIR",
@@ -201,7 +230,8 @@ def main():
     for index, path in enumerate(images):
         if index > 0:
             print()
-        if not process_image(path, pick_output_dir(path, args.output, used_dirs)):
+        output_dir = pick_output_dir(path, args.output, used_dirs)
+        if not process_image(path, output_dir, args.sizes):
             failed.append(path)
 
     if failed:

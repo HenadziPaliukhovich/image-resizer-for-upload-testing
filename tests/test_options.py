@@ -3,6 +3,8 @@
 import subprocess
 import sys
 from pathlib import Path
+from PIL import Image
+import pytest
 
 from tests.conftest import RESIZE_SCRIPT, make_image
 
@@ -74,3 +76,28 @@ def test_output_folder_option(tmp_path):
     assert result.returncode == 0
     assert names(out) == {"photo_resized", "photo_2_resized"}
     assert names(tmp_path / "a") == {"photo.jpg"}
+
+
+# TC-O-06 — custom sizes replace the default ones
+def test_custom_sizes(tmp_path):
+    src = make_image(tmp_path / "photo.jpg", 800, 600)
+    result = run(src, "--sizes", "500x500, 1X8000,500x500")
+    assert result.returncode == 0, result.stderr
+    out = tmp_path / "photo_resized"
+    assert names(out) == {"500x500.jpg", "1x8000.jpg"}
+    for size in [(500, 500), (1, 8000)]:
+        with Image.open(out / f"{size[0]}x{size[1]}.jpg") as img:
+            assert img.size == size
+
+
+# TC-O-07 — invalid sizes are rejected before anything is created
+@pytest.mark.parametrize(
+    "sizes",
+    ["", "500", "500x", "axb", "-5x5", "1.5x2", "0x100", "100x8001", "500x500,"],
+)
+def test_invalid_sizes(tmp_path, sizes):
+    src = make_image(tmp_path / "photo.jpg", 800, 600)
+    result = run(src, f"--sizes={sizes}")
+    assert result.returncode == 2
+    assert "invalid size" in result.stderr
+    assert names(tmp_path) == {"photo.jpg"}
