@@ -53,6 +53,9 @@ def prepare_image(img: Image.Image, output_format: str | None) -> Image.Image:
         img = img.convert("RGB")
     elif img.mode in ("CMYK", "YCbCr") and output_format in ("PNG", "WEBP"):
         img = img.convert("RGB")
+    elif img.mode in ("I", "I;16") and output_format in ("JPEG", "WEBP"):
+        # 16-bit greyscale PNG: scale down, a plain convert() turns it white
+        img = img.point(lambda value: value / 256).convert("L")
     if output_format == "JPEG" and img.mode in ("LA", "RGBA"):
         # JPEG has no alpha channel: flatten on white
         img = img.convert("RGBA")

@@ -134,7 +134,18 @@ def test_conversion_keeps_transparency_and_profile(tmp_path):
         assert img.info["icc_profile"] == profile
 
 
-# TC-O-10 — unknown output format is rejected
+# TC-O-10 — 16-bit greyscale keeps its brightness in 8-bit formats
+@pytest.mark.parametrize("fmt", ["jpg", "webp"])
+def test_16_bit_greyscale_conversion(tmp_path, fmt):
+    src = tmp_path / "scan.png"
+    Image.new("I;16", (800, 600), 128 * 256).save(src)
+    result = run(src, "--format", fmt)
+    assert result.returncode == 0, result.stderr
+    with Image.open(tmp_path / "scan_resized" / f"400x300.{fmt}") as img:
+        assert abs(img.convert("L").getpixel((200, 150)) - 128) <= 2
+
+
+# TC-O-11 — unknown output format is rejected
 def test_unknown_format(tmp_path):
     src = make_image(tmp_path / "photo.jpg", 800, 600)
     result = run(src, "--format", "heic")
