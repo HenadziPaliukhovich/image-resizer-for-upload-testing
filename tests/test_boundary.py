@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image
 import pytest
 
+from image_resizer.resizing import cover_crop
 from tests.conftest import RESIZE_SCRIPT, TARGET_SIZES, make_image
 
 
@@ -96,3 +97,26 @@ def test_animated_gif_first_frame_only(tmp_path):
             assert img.size == (w, h)
             assert getattr(img, "n_frames", 1) == 1
             assert img.convert("RGB").getpixel((w // 2, h // 2)) == (255, 0, 0)
+
+
+# TC-B-08 — only the part that stays is resized, the whole would be 200x600000
+@pytest.mark.parametrize("size", [(2, 6000), (6000, 2)])
+def test_very_long_source(monkeypatch, size):
+    source = Image.new("RGB", size, "red")
+    source.paste("blue", (size[0] // 2, size[1] // 2, *size))
+    largest = []
+
+    original = Image.Image.resize
+
+    def watched(img, size, *args, **kwargs):
+        largest.append(size[0] * size[1])
+        return original(img, size, *args, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "resize", watched)
+    if size[0] < size[1]:
+        result, corners = cover_crop(source, 200, 100), ((10, 10), (190, 90))
+    else:
+        result, corners = cover_crop(source, 100, 200), ((10, 10), (90, 190))
+    assert max(largest) == 200 * 100
+    assert result.size in ((200, 100), (100, 200))
+    assert [result.getpixel(corner) for corner in corners] == [(255, 0, 0), (0, 0, 255)]

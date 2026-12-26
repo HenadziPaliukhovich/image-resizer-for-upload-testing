@@ -1,6 +1,7 @@
 """TC-O: Several inputs and command line options."""
 
 import io
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -145,6 +146,24 @@ def test_16_bit_greyscale_conversion(tmp_path, fmt):
     assert result.returncode == 0, result.stderr
     with Image.open(tmp_path / "scan_resized" / f"400x300.{fmt}") as img:
         assert abs(img.convert("L").getpixel((200, 150)) - 128) <= 2
+
+
+def test_big_endian_16_bit_tiff_conversion(tmp_path):
+    src = tmp_path / "scan.tif"
+    # Pillow writes only little-endian: the header and 9 tags are written here
+    width, height, pixels = 40, 30, (128 * 256).to_bytes(2, "big") * 1200
+    tags = [(256, 3, width << 16), (257, 3, height << 16), (258, 3, 16 << 16), (259, 3, 1 << 16),
+            (262, 3, 1 << 16), (273, 4, 8), (277, 3, 1 << 16), (278, 3, height << 16),
+            (279, 4, len(pixels))]
+    src.write_bytes(
+        b"MM\0*" + (8 + len(pixels)).to_bytes(4, "big") + pixels + len(tags).to_bytes(2, "big")
+        + b"".join(struct.pack(">HHII", tag, kind, 1, value) for tag, kind, value in tags)
+        + bytes(4)
+    )
+    result = run(src, "--format", "webp", "--sizes", "20x10")
+    assert result.returncode == 0, result.stderr
+    with Image.open(tmp_path / "scan_resized" / "20x10.webp") as img:
+        assert abs(img.convert("L").getpixel((10, 5)) - 128) <= 2
 
 
 # TC-O-11 — unknown output format is rejected
