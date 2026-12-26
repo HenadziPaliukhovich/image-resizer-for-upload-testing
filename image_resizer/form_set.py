@@ -367,6 +367,8 @@ def content_files(img: Image.Image, rules: FormRules):
             data = png_48_bit(img)
             if limit and len(data) > limit:
                 data = png_48_bit(Image.new("RGB", img.size, img.getpixel((0, 0))))
+            if limit and len(data) > limit:
+                raise ValueError(f"a 16-bit PNG image takes more than {limit} bytes")
             return data
 
         yield "16bit.png", "accept", "16 bits per colour channel", deep

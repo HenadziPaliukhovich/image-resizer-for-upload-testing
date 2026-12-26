@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+Fixed:
+
+- A very long or very tall source no longer takes many gigabytes of memory: only the part that stays in the picture is resized
+- `check`: a server that answers "too large" and stops reading is "rejected", not "no answer"; `--rejected-text` is found in pages that are not in UTF-8
+- `check`: messages about a wrong `--header` or `--url` do not repeat its text, reports hide header values that the server repeats in its answer, and a line break in the index does not end the Markdown table
+- Big-endian 16-bit greyscale TIFF is no longer white in WebP, AVIF and form sets, and can be converted to JPG
+- `16bit.png` that does not fit into the file size limit is reported as failed instead of being listed as a file to accept
+
 ## 1.1.0 (2026-12-26)
 
 Added:

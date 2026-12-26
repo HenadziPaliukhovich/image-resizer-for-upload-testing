@@ -144,7 +144,7 @@ def parse_url(value: str) -> str:
         valid = False
     if not valid or not value.isascii() or re.search(r"\s", value):
         raise argparse.ArgumentTypeError(
-            f"invalid address '{value}', expected e.g. https://staging.example.com/upload"
+            "invalid address, expected e.g. https://staging.example.com/upload"
         )
     if "@" in parts.netloc:
         raise argparse.ArgumentTypeError(
@@ -155,7 +155,10 @@ def parse_url(value: str) -> str:
 
 def parse_header(value: str) -> tuple[str, str]:
     name, colon, text = value.partition(":")
-    if not colon or not re.fullmatch(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+", name) or re.search(
+    if not colon:
+        # The text can be a token, so it is not repeated in the message
+        raise argparse.ArgumentTypeError("invalid header without a colon, expected 'Name: value'")
+    if not re.fullmatch(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+", name) or re.search(
         r"[\r\n]", text
     ):
         raise argparse.ArgumentTypeError(f"invalid header '{name}', expected 'Name: value'")

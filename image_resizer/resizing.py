@@ -58,9 +58,9 @@ def prepare_image(img: Image.Image, output_format: str | None) -> Image.Image:
         img = img.convert("RGB")
     elif img.mode in ("CMYK", "YCbCr") and output_format in RGB_ONLY:
         img = img.convert("RGB")
-    elif img.mode in ("I", "I;16") and output_format in EIGHT_BIT_ONLY:
-        # 16-bit greyscale PNG: scale down, a plain convert() turns it white
-        img = img.point(lambda value: value / 256).convert("L")
+    elif img.mode in ("I", "I;16", "I;16B") and output_format in EIGHT_BIT_ONLY:
+        # 16-bit greyscale PNG or TIFF: scale down, a plain convert() turns it white
+        img = img.convert("I").point(lambda value: value / 256).convert("L")
     if output_format == "JPEG" and img.mode in ("LA", "RGBA"):
         # JPEG has no alpha channel: flatten on white
         img = img.convert("RGBA")
@@ -83,10 +83,16 @@ def cover_crop(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
     scale = max(target_w / src_w, target_h / src_h)
     new_w = round(src_w * scale)
     new_h = round(src_h * scale)
-    img = img.resize((new_w, new_h), Image.LANCZOS)
     left = (new_w - target_w) // 2
     top = (new_h - target_h) // 2
-    return img.crop((left, top, left + target_w, top + target_h))
+    # Only the visible part is resized: a very long image would not fit into memory
+    box = (
+        left * src_w / new_w,
+        top * src_h / new_h,
+        min((left + target_w) * src_w / new_w, src_w),
+        min((top + target_h) * src_h / new_h, src_h),
+    )
+    return img.resize((target_w, target_h), Image.LANCZOS, box=box)
 
 
 def find_images(folder: Path) -> list[Path]:

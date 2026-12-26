@@ -81,6 +81,7 @@ Changed when several inputs were introduced (all three used to be errors with ex
 | TC-B-05 | Filename with special characters | `test-image_v2.jpg` | Tool handles special chars; exit code 0 |
 | TC-B-06 | Source in deeply nested path | `/a/b/c/d/e/img.jpg` | Output folder created at correct location |
 | TC-B-07 | Animated GIF | `anim.gif` (2 frames) | Only the first frame is resized; exit code 0 |
+| TC-B-08 | Extremely long source | 2x6000, 6000x2 | Only the visible part is resized, so memory use does not depend on the shape; the crop is centred |
 
 ---
 
@@ -97,7 +98,7 @@ Changed when several inputs were introduced (all three used to be errors with ex
 | TC-O-07 | Invalid sizes | Empty, `500`, `0x100`, `100x8001`, `-5x5`, ... | Prints `invalid size`; nothing created; exit code 2 |
 | TC-O-08 | Format conversion | RGB, CMYK, grey, palette and transparent sources to `jpg`, `png`, `webp` | Extension and real format match `--format`; exact dimensions |
 | TC-O-09 | Transparency and ICC profile on conversion | Transparent PNG with a profile, `--format webp` | Both are kept |
-| TC-O-10 | 16-bit greyscale on conversion | 16-bit PNG, `--format jpg` / `webp` | Brightness is kept |
+| TC-O-10 | 16-bit greyscale on conversion | 16-bit PNG, `--format jpg` / `webp`; big-endian TIFF | Brightness is kept |
 | TC-O-11 | Unknown format | `--format heic` | Prints `invalid choice`; exit code 2 |
 | TC-O-12 | Files around the size limit | `--file-size` `5mb`, `500KB`, `5000000` for JPG, PNG, WebP | `_under`, `_exact`, `_over` files with exact byte sizes; open in Pillow; pixels unchanged |
 | TC-O-13 | Padding boundaries | Padding around the JPEG segment and PNG chunk limits | Exact size; pixels unchanged |
@@ -138,7 +139,7 @@ TC-F-01..03 upload every file to a local HTTP server that enforces the rules, an
 | TC-X-01 | Full set against a form that follows its rules | `--accept jpg,png,webp,gif --min 300x200 --max 4000x3000 --file-size 2MB --full` | Every answer is the expected one |
 | TC-X-02 | Unusual images and names | Same set | Colour mode, bit depth, frames, EXIF orientation, GPS and names are as the reason says; `huge.png` is under 20 KB |
 | TC-X-03 | Without `--full` | `--accept png` | No unusual files |
-| TC-X-04 | Detailed photo, low limit | Noise picture, `--file-size 60KB --full` | Every answer is the expected one |
+| TC-X-04 | Detailed photo, low limit | Noise picture, `--file-size 60KB --full` | Every answer is the expected one; a 16-bit image that cannot fit is an error |
 | TC-X-05 | Only landscape sizes allowed | `--min 600x100 --max 900x200 --full` | No `rotated.jpg` |
 | TC-X-06 | AVIF and HEIC | `--accept avif` / `heic`; HEIC source; CMYK to AVIF | Exact file sizes and dimensions; without `pillow-heif` a hint how to install it |
 | TC-X-07 | SVG | `--accept svg --file-size 50KB --full` | Valid XML, exact file size, `truncated.svg` is not valid; the script element is empty |
@@ -157,14 +158,14 @@ The form is a local HTTP server that enforces the rules or gives a fixed answer.
 |----|-------|-------|-----------------|
 | TC-C-01 | Form that follows its rules | `check --accept ... --url` | 40 uploads; exit code 0; JUnit report without failures |
 | TC-C-02 | Form without one check | Same; the server skips the content check | Only the two files for that rule fail; exit code 1; the query of the address is not in the reports |
-| TC-C-03 | Markup and control characters in the answer | `<script>`, `]]>`, `\0` | Valid XML, escaped HTML and Markdown |
+| TC-C-03 | Markup and control characters in the answer | `<script>`, `]]>`, `\0` | Valid XML, escaped HTML and Markdown; repeated request headers are hidden |
 | TC-C-04 | Request | `--field`, `--form`, `--header` with `${NAME}` | Sent as a browser does; the token is not printed; a variable that is not set is an error |
-| TC-C-05 | Other kinds of answers | Always 200 with an error text; redirect | Understood with `--rejected-text`, `--accepted-status`; the redirect is not followed |
+| TC-C-05 | Other kinds of answers | Always 200 with an error text, also in windows-1251; redirect | Understood with `--rejected-text`, `--accepted-status`; the redirect is not followed |
 | TC-C-06 | No decision | 302, 401, 404, 500, no server, timeout, not HTTP, all files rejected | Error or warning; exit code 1; stops after the first file |
-| TC-C-07 | Early answer 413 | Server answers and closes while a 30 MB file is being sent | Rejected |
+| TC-C-07 | Early answer 413 | Server answers and closes while a 30 MB file is being sent, or answers and stops reading | Rejected |
 | TC-C-08 | 429 with Retry-After | Third request | Waits, then sends the file again |
 | TC-C-09 | Edited or wrong index | Semicolons, changed `expected`; path outside the folder, missing file or column | The new expectation is used; a wrong index is an error and nothing is sent |
-| TC-C-10 | Wrong options | No address, wrong address, header, status, report | Exit code 2; nothing sent |
+| TC-C-10 | Wrong options | No address, wrong address, header, status, report | Exit code 2; nothing sent; the text of a wrong header or address is not printed |
 | TC-C-11 | Profile with `[upload]` | `check --profile avatar.toml` | Set created, checked and removed |
 | TC-C-12 | Ctrl+C | After the first file | Report written, the rest is "not sent"; exit code 1 |
 | TC-C-13 | Proxy | `http_proxy` | Requests go through it; at least 0.1 s between uploads |

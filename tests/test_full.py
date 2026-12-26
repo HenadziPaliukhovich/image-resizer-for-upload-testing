@@ -10,6 +10,7 @@ from PIL import Image, ImageOps
 import pytest
 
 from image_resizer import resizing  # noqa: F401 (adds HEIC to Pillow)
+from image_resizer.form_set import FormRules, content_files
 from tests.conftest import RESIZE_SCRIPT, make_image
 from tests.test_form import read_index, rules, upload  # noqa: F401 (fixture)
 
@@ -102,6 +103,15 @@ def test_full_set_with_low_limit(tmp_path, upload):  # noqa: F811
     assert result.returncode == 0, result.stderr
     form = (("JPEG", "PNG", "WEBP", "GIF"), (1, 1), (10000, 10000), 60 * 1024)
     assert upload(tmp_path / "noise_form_test", rules(*form)) == set()
+
+
+# TC-X-04 — the 16-bit image has no smaller version to fall back to
+def test_16_bit_image_over_the_limit_is_an_error():
+    img = Image.new("RGB", (2000, 2000), "blue")
+    form = FormRules(["png"], file_size=("10KB", 10 * 1024), full=True)
+    files = {name: make for name, _, _, make in content_files(img, form)}
+    with pytest.raises(ValueError, match="more than 10240 bytes"):
+        files["16bit.png"]()
 
 
 # TC-X-05 — an allowed size that only one orientation fits
