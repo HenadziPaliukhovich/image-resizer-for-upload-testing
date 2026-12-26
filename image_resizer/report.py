@@ -96,7 +96,8 @@ def html_report(results: list[Result], url: str, when: str) -> str:
 
 
 def markdown_text(text: str) -> str:
-    return re.sub(r"([\\`*_{}\[\]<>#|~&])", r"\\\1", text)
+    # One line: a line break from an edited index would end the table
+    return re.sub(r"([\\`*_{}\[\]<>#|~&])", r"\\\1", " ".join(text.split()))
 
 
 def markdown_report(results: list[Result], url: str, when: str) -> str:

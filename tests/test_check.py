@@ -40,7 +40,7 @@ class RecordingForm(UploadForm):
         for header in headers:
             self.send_header(*header)
         self.end_headers()
-        self.wfile.write(text.encode())
+        self.wfile.write(text if isinstance(text, bytes) else text.encode())
 
 
 @pytest.fixture
@@ -107,6 +107,28 @@ def test_answers_are_escaped(form, small_set, tmp_path):
     assert "<script>" not in reports[2].read_text(encoding="utf-8")
 
 
+def test_answer_that_repeats_the_request(form, small_set, tmp_path):
+    form.answer = lambda number, body: (200, [], '{"Authorization": "Bearer top-secret-1"}')
+    report = tmp_path / "report.html"
+    result = run(
+        "check", small_set, "--url", form.url, "--delay", 0, "--report", report,
+        "--header", "Authorization: Bearer ${TOKEN}", TOKEN="top-secret-1",
+    )
+    assert result.returncode == 1
+    text = report.read_text(encoding="utf-8")
+    assert "Bearer ***" in text
+    assert "top-secret-1" not in text
+
+
+def test_line_break_in_an_edited_index_keeps_the_table(form, tmp_path):
+    (tmp_path / "a.jpg").write_bytes(b"x")
+    (tmp_path / "index.csv").write_text('file,expected,reason\na.jpg,reject,"one\ntwo"\n')
+    form.answer = lambda number, body: (422, [], "")
+    report = tmp_path / "report.md"
+    assert run("check", tmp_path, "--url", form.url, "--report", report).returncode == 0
+    assert "| one two |" in report.read_text(encoding="utf-8")
+
+
 # TC-C-04 — what is sent
 def test_request_is_like_from_a_browser(form, small_set):
     form.answer = lambda number, body: (200, [], "")
@@ -154,6 +176,15 @@ def test_form_that_redirects(form, small_set):
     result = run("check", small_set, "--url", form.url, "--delay", 0, "--accepted-status", "302")
     assert "[OK] accept/640x480.jpg — accepted (HTTP 302)" in result.stdout
     assert {path for _, path, _ in form.requests} == {"/upload"}
+
+
+def test_rejected_text_in_another_encoding(form, small_set):
+    text = "Файл не принят"
+    form.answer = lambda number, body: (
+        200, [("Content-Type", "text/html; charset=windows-1251")], text.encode("cp1251"))
+    result = run(
+        "check", small_set, "--url", form.url, "--delay", 0, "--rejected-text", text)
+    assert "[OK] reject/empty.jpg" in result.stdout
 
 
 # TC-C-06 — an answer that is not a decision is never a pass
@@ -217,6 +248,25 @@ def test_answer_before_the_whole_file_is_sent(form, tmp_path):
 
     form.RequestHandlerClass = Early
     result = run("check", tmp_path / "set", "--url", form.url, "--timeout", 10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_early_answer_without_closing_the_connection(form, tmp_path):
+    (tmp_path / "large.jpg").write_bytes(bytes(30 * 1024 * 1024))
+    (tmp_path / "index.csv").write_text("file,expected\nlarge.jpg,reject\n")
+    done = threading.Event()
+
+    class Early(RecordingForm):
+        def do_POST(self):
+            self.send_response(413)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            done.wait(20)
+            self.close_connection = True
+
+    form.RequestHandlerClass = Early
+    result = run("check", tmp_path, "--url", form.url, "--timeout", 1)
+    done.set()
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -293,6 +343,20 @@ def test_wrong_check_options(tmp_path, args, message):
     result = run("check", *args, cwd=tmp_path)
     assert result.returncode == 2
     assert message in result.stderr
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--url", "http://localhost/", "--header", "Authorization Bearer top-secret"],
+        ["--url", "http://me:top-secret@localhost:99999/"],
+        ["--url", "http://localhost:x/?token=top-secret"],
+    ],
+)
+def test_wrong_options_do_not_print_secrets(tmp_path, args):
+    result = run("check", "set", *args, cwd=tmp_path)
+    assert result.returncode == 2
+    assert "top-secret" not in result.stderr
 
 
 # TC-C-11 — one profile for the rules and for the address

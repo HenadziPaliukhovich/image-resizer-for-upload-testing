@@ -23,6 +23,7 @@ MAX_RETRY_AFTER = 60
 MAX_ANSWER = 1024 * 1024
 BLOCK = 64 * 1024
 MAX_ERRORS_IN_A_ROW = 5
+MIN_SECRET = 8  # shorter words of a header are not looked for in the answers
 
 # What browsers send for these extensions, on every system
 CONTENT_TYPES = {
@@ -144,6 +145,22 @@ def quoted(name: str) -> str:
     return name.replace("\r", "%0D").replace("\n", "%0A").replace('"', "%22")
 
 
+def decode(body: bytes, charset: str | None) -> str:
+    try:
+        return body.decode(charset or "utf-8", "replace")
+    except LookupError:  # a charset that does not exist
+        return body.decode("utf-8", "replace")
+
+
+def without_secrets(target: Target, text: str) -> str:
+    """Hide the values of the headers if the server repeats them in its answer."""
+    for _, value in target.headers:
+        for word in value.split():
+            if len(word) >= MIN_SECRET:
+                text = text.replace(word, "***")
+    return text
+
+
 def upload(target: Target, path: Path) -> tuple[int, str, str | None]:
     """Send one file as a browser does. Return status, start of the body and Retry-After."""
     boundary = f"----image-resizer-{secrets.token_hex(16)}"
@@ -180,10 +197,10 @@ def upload(target: Target, path: Path) -> tuple[int, str, str | None]:
                 while block := f.read(BLOCK):
                     connection.send(block)
             connection.send(end)
-        except (BrokenPipeError, ConnectionResetError):
-            pass  # a server may answer "too large" before it gets the whole file
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, ssl.SSLError):
+            pass  # a server may answer "too large" and not read the rest of the file
         response = connection.getresponse()
-        body = response.read(MAX_ANSWER).decode("utf-8", "replace")
+        body = decode(response.read(MAX_ANSWER), response.headers.get_content_charset())
         return response.status, body, response.getheader("Retry-After")
     finally:
         connection.close()
@@ -208,7 +225,9 @@ def judge(target: Target, result: Result, status: int, body: str) -> None:
     else:
         result.verdict = "passed" if result.decision == result.expected else "failed"
     if result.verdict != "passed":
-        result.answer = re.sub(r"\s+", " ", body[:2000]).strip()[:200]
+        result.answer = re.sub(
+            r"\s+", " ", without_secrets(target, body)[:2000]
+        ).strip()[:200]
 
 
 def upload_and_judge(target: Target, folder: Path, result: Result) -> None:
