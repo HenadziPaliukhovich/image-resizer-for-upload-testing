@@ -4,7 +4,6 @@ A local CLI tool that makes image files for testing upload forms:
 
 - from the rules of a form, a full set of files it must accept and must reject, with the expected result for each
 - from your images, copies in exact dimensions, formats and file sizes
-
 - with your form's address, a check that uploads the set and reports every wrong decision
 
 Creating files needs no internet access. Runs on macOS and Linux, needs Python 3.11 or newer.
@@ -140,7 +139,7 @@ Files are sent one at a time, the way a browser sends a form, with a pause betwe
 
 - Any other answer, such as 401, 404 or 500, is an error and never counts as "rejected". If the very first file gets one, or five files in a row, the check stops
 - Edit the `expected` column of `index.csv` to record a decision; the check uses it. A file saved from Excel with semicolons works too
-- Reports have the address without its query, no headers, and up to 200 characters of unexpected answers
+- Reports have the address without its query, no headers, and up to 200 characters of unexpected answers; header values of 8 characters or more are replaced with `***` there
 - `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` (own certificate authority) are respected
 - Exit code 0: every file got the expected answer; 1: a wrong decision, an error or an interrupted check; 2: wrong command line, profile or folder
 
