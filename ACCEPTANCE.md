@@ -1,7 +1,7 @@
 # Acceptance Report — Image Resizer for Upload Testing
 
 > Date: 2026-08-05  
-> Updated: 2026-12-25 — several inputs and options added, checked by automated tests; the sign-off below is from the first version  
+> Updated: 2026-12-25 — several inputs, options and the upload form set added, checked by automated tests; the sign-off below is from the first version  
 > Reviewer: HenadziPaliukhovich  
 > Repo: https://github.com/HenadziPaliukhovich/image-resizer-for-upload-testing
 
@@ -30,7 +30,10 @@
 | F-15 | `--sizes`: custom sizes with validation | ✅ PASS | TC-O-06, TC-O-07 |
 | F-16 | `--format`: conversion to JPG, PNG, WebP | ✅ PASS | TC-O-08..11 |
 | F-17 | `--output`: custom output folder | ✅ PASS | TC-O-05 |
-| F-18 | `--file-size`: valid images just under, at and over the limit | ✅ PASS | TC-O-12..17 |
+| F-18 | `--file-size`: valid images just under, at and over the limit | ✅ PASS | TC-O-12..17, TC-O-19 |
+| F-19 | `--accept`: set of files for an upload form with expected results in `index.csv` | ✅ PASS | TC-F-01..09 |
+| F-20 | Works without a source image | ✅ PASS | TC-O-20, TC-F-01 |
+| F-21 | Installs as the `image-resizer` command | ✅ PASS | CI step "Check the installed command" |
 
 ### Image Processing Rules
 
@@ -79,10 +82,11 @@
 ```
 image-resizer-for-upload-testing/
 ├── resize.py              # Main CLI tool
+├── pyproject.toml         # Installs the image-resizer command
 ├── requirements.txt       # Pillow>=10.0.0
 ├── requirements-dev.txt   # Runtime deps + pytest
 ├── README.md              # Usage documentation
-├── TEST_PLAN.md           # 63 test cases across 5 groups
+├── TEST_PLAN.md           # 74 test cases across 6 groups
 ├── ACCEPTANCE.md          # This document
 ├── .gitignore
 ├── .github/
@@ -93,7 +97,8 @@ image-resizer-for-upload-testing/
     ├── test_positive.py       # TC-P: 27 tests
     ├── test_negative.py       # TC-N: 11 tests
     ├── test_boundary.py       # TC-B: 7 tests
-    ├── test_options.py        # TC-O: 66 tests
+    ├── test_options.py        # TC-O: 68 tests
+    ├── test_form.py           # TC-F: 21 tests
     └── test_integration.py    # TC-I: 3 tests
 ```
 
