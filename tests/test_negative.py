@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 import pytest
 
-import resize
+from image_resizer import cli, resizing
 from tests.conftest import RESIZE_SCRIPT, make_image
 
 
@@ -110,10 +110,10 @@ def test_size_mismatch_fails(tmp_path, monkeypatch, capsys):
     src = make_image(tmp_path / "photo.jpg", 800, 600)
     monkeypatch.setattr(sys, "argv", ["resize.py", str(src)])
     monkeypatch.setattr(
-        resize, "cover_crop", lambda img, w, h: Image.new("RGB", (w - 1, h))
+        resizing, "cover_crop", lambda img, w, h: Image.new("RGB", (w - 1, h))
     )
     with pytest.raises(SystemExit) as exc:
-        resize.main()
+        cli.main()
     assert exc.value.code == 1
     captured = capsys.readouterr()
     assert "[OK]" not in captured.out

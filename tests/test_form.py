@@ -35,7 +35,7 @@ class UploadForm(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         head = f"Content-Type: {self.headers['Content-Type']}\r\n\r\n".encode()
-        part = email.message_from_bytes(head + body).get_payload()[0]
+        part = email.message_from_bytes(head + body).get_payload()[-1]
         name = part.get_filename()
         problem = self.server.problem(name, part.get_payload(decode=True))
         self.send_response(422 if problem else 201)
@@ -202,7 +202,7 @@ def test_limit_too_small(tmp_path):
 @pytest.mark.parametrize(
     "args,message",
     [
-        (["--accept", "heic"], "invalid format"),
+        (["--accept", "bmp"], "invalid format"),
         (["--accept", ""], "invalid format"),
         (["--min", "300x300"], "need --accept"),
         (["--accept", "jpg", "--min", "300x300,400x400"], "expected one size"),

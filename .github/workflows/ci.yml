@@ -5,45 +5,53 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   test:
     name: Run pytest
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
 
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        os: [ubuntu-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        extra: [""]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.14"
+            extra: "[heic]"
+          - os: macos-latest
+            python-version: "3.14"
+            extra: "[heic]"
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: requirements*.txt
 
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        run: pip install -r requirements-dev.txt ${{ matrix.extra && 'pillow-heif' }}
 
       - name: Run tests
         run: pytest tests/ -v --tb=short
 
       - name: Check the installed command
         run: |
-          pip install .
+          pip install build
+          python -m build --wheel
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/pip" install "$(ls dist/*.whl)${{ matrix.extra }}"
           cd "$RUNNER_TEMP"
-          image-resizer --accept jpg,png --min 300x300 --max 4000x4000 --file-size 5MB
+          clean/bin/image-resizer --version
+          clean/bin/image-resizer --accept jpg,png --min 300x300 --max 4000x4000 --file-size 5MB
           test "$(wc -l < sample_form_test/index.csv)" -eq 41
-
-      - name: Upload test results on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pytest-results-py${{ matrix.python-version }}
-          path: |
-            .pytest_cache/
-          retention-days: 7

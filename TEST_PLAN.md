@@ -2,15 +2,15 @@
 
 ## Scope
 
-CLI utility `resize.py` that takes one or more images or folders and produces resized output files (four per image by default), or creates a set of files for testing an upload form.
+CLI utility `image-resizer` (`resize.py` in the source) that takes one or more images or folders and produces resized output files (four per image by default), or creates a set of files for testing an upload form, or uploads such a set and checks the answers.
 
 ---
 
 ## Test Environment
 
 - OS: macOS / Ubuntu Linux
-- Python: 3.10+
-- Dependencies: Pillow >= 10.0.0, pytest (`requirements-dev.txt`)
+- Python: 3.11+
+- Dependencies: Pillow >= 13.0.0, pytest (`requirements-dev.txt`), optionally pillow-heif
 - Run: `python resize.py <path> [...] [options]`
 
 ---
@@ -131,6 +131,46 @@ TC-F-01..03 upload every file to a local HTTP server that enforces the rules, an
 
 ---
 
+## TC-X: Full Set, New Formats, Profiles
+
+| ID | Title | Input | Expected Result |
+|----|-------|-------|-----------------|
+| TC-X-01 | Full set against a form that follows its rules | `--accept jpg,png,webp,gif --min 300x200 --max 4000x3000 --file-size 2MB --full` | Every answer is the expected one |
+| TC-X-02 | Unusual images and names | Same set | Colour mode, bit depth, frames, EXIF orientation, GPS and names are as the reason says; `huge.png` is under 20 KB |
+| TC-X-03 | Without `--full` | `--accept png` | No unusual files |
+| TC-X-04 | Detailed photo, low limit | Noise picture, `--file-size 60KB --full` | Every answer is the expected one |
+| TC-X-05 | Only landscape sizes allowed | `--min 600x100 --max 900x200 --full` | No `rotated.jpg` |
+| TC-X-06 | AVIF and HEIC | `--accept avif` / `heic`; HEIC source; CMYK to AVIF | Exact file sizes and dimensions; without `pillow-heif` a hint how to install it |
+| TC-X-07 | SVG | `--accept svg --file-size 50KB --full` | Valid XML, exact file size, `truncated.svg` is not valid; the script element is empty |
+| TC-X-08 | Saved profile | `--save-profile`, then `--profile` | The same files, byte for byte |
+| TC-X-09 | Decisions, own picture, override | `[expect]`, `image`, `--min` on the command line | The file is in the agreed folder; the command line wins |
+| TC-X-10 | Mistakes in the profile | Unknown key or file, broken TOML, wrong values, existing file for `--save-profile` | Clear message; nothing created |
+| TC-X-11 | Console without Unicode | `PYTHONIOENCODING=cp1252` | Set created |
+
+---
+
+## TC-C: Check of a Form
+
+The form is a local HTTP server that enforces the rules or gives a fixed answer.
+
+| ID | Title | Input | Expected Result |
+|----|-------|-------|-----------------|
+| TC-C-01 | Form that follows its rules | `check --accept ... --url` | 40 uploads; exit code 0; JUnit report without failures |
+| TC-C-02 | Form without one check | Same; the server skips the content check | Only the two files for that rule fail; exit code 1; the query of the address is not in the reports |
+| TC-C-03 | Markup and control characters in the answer | `<script>`, `]]>`, `\0` | Valid XML, escaped HTML and Markdown |
+| TC-C-04 | Request | `--field`, `--form`, `--header` with `${NAME}` | Sent as a browser does; the token is not printed; a variable that is not set is an error |
+| TC-C-05 | Other kinds of answers | Always 200 with an error text; redirect | Understood with `--rejected-text`, `--accepted-status`; the redirect is not followed |
+| TC-C-06 | No decision | 302, 401, 404, 500, no server, timeout, not HTTP, all files rejected | Error or warning; exit code 1; stops after the first file |
+| TC-C-07 | Early answer 413 | Server answers and closes while a 30 MB file is being sent | Rejected |
+| TC-C-08 | 429 with Retry-After | Third request | Waits, then sends the file again |
+| TC-C-09 | Edited or wrong index | Semicolons, changed `expected`; path outside the folder, missing file or column | The new expectation is used; a wrong index is an error and nothing is sent |
+| TC-C-10 | Wrong options | No address, wrong address, header, status, report | Exit code 2; nothing sent |
+| TC-C-11 | Profile with `[upload]` | `check --profile avatar.toml` | Set created, checked and removed |
+| TC-C-12 | Ctrl+C | After the first file | Report written, the rest is "not sent"; exit code 1 |
+| TC-C-13 | Proxy | `http_proxy` | Requests go through it; at least 0.1 s between uploads |
+
+---
+
 ## TC-I: Integration / Scripting
 
 | ID | Title | Steps | Expected Result |
@@ -149,7 +189,7 @@ TC-F-01..03 upload every file to a local HTTP server that enforces the rules, an
 | Four files named by required size by default | TC-P-09 |
 | Each file has exact pixel dimensions | TC-P-05..08 |
 | Prints actual verified dimensions | TC-P-13, TC-N-11 |
-| No internet access required | Non-functional (verify offline) |
+| Creating files needs no internet access | Non-functional (verify offline) |
 | Error + exit code 1 for invalid input | TC-N-01..06, TC-N-08..11 |
 | Error + exit code 2 for wrong command line | TC-N-07, TC-O-07, TC-O-11, TC-O-17 |
 | Several files and folders in one run | TC-O-01..04, TC-N-08 |
@@ -157,3 +197,6 @@ TC-F-01..03 upload every file to a local HTTP server that enforces the rules, an
 | Files around the upload size limit | TC-O-12..19 |
 | Full set for testing a form, with expected results | TC-F-01..09 |
 | Works without a source image | TC-O-20, TC-F-01 |
+| Less usual images and names, AVIF, HEIC, SVG | TC-X-01..07 |
+| Repeatable set from a saved profile | TC-X-08..11 |
+| Automatic check of a form with reports | TC-C-01..13 |

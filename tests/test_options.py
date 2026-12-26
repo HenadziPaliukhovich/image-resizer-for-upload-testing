@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageCms
 import pytest
 
-import resize
+from image_resizer.padding import pad_image
 from tests.conftest import RESIZE_SCRIPT, TARGET_SIZES, make_image
 
 
@@ -199,7 +199,7 @@ def test_padding_boundaries(fmt):
         start = limit - 1 if limit % 2 else limit
         paddings += range(start - 14, start + 16, step)
     for padding in paddings:
-        padded = resize.pad_image(data, fmt, len(data) + padding)
+        padded = pad_image(data, fmt, len(data) + padding)
         assert len(padded) == len(data) + padding
         with Image.open(io.BytesIO(padded)) as result:
             assert result.tobytes() == pixels
@@ -241,7 +241,7 @@ def test_file_size_gif(tmp_path):
     with Image.open(io.BytesIO(data)) as original:
         pixels = original.convert("RGB").tobytes()
     for padding in [0, *range(17, 40), *range(260, 290), *range(520, 545)]:
-        padded = resize.pad_image(data, "GIF", len(data) + padding)
+        padded = pad_image(data, "GIF", len(data) + padding)
         assert len(padded) == len(data) + padding
         with Image.open(io.BytesIO(padded)) as img:
             assert img.n_frames == 1
