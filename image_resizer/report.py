@@ -66,8 +66,7 @@ def grouped(results: list[Result]):
 
 def cells(result: Result) -> tuple[str, ...]:
     got = "" if result.verdict == "not sent" else describe(result)
-    answer = result.answer if result.verdict in ("failed", "decide") else ""
-    return result.file, result.expected, got, result.reason, answer
+    return result.file, result.expected, got, result.reason, result.answer
 
 
 COLUMNS = ("File", "Expected", "Form", "What is tested", "Answer")

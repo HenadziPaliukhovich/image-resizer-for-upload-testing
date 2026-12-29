@@ -310,3 +310,13 @@ def test_all_options_together(tmp_path):
     assert names(out / "b_resized") == expected
     with Image.open(out / "a_resized" / "100KB_exact.png") as img:
         assert img.size == (64, 48)
+
+
+# images before and after an option
+def test_images_on_both_sides_of_an_option(tmp_path):
+    first = make_image(tmp_path / "a.jpg", 80, 60)
+    second = make_image(tmp_path / "b.png", 80, 60, fmt="PNG")
+    result = run(first, "--sizes", "50x40", second)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "a_resized" / "50x40.jpg").is_file()
+    assert (tmp_path / "b_resized" / "50x40.png").is_file()
