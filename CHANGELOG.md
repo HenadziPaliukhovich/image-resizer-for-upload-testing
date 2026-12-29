@@ -12,6 +12,7 @@ Fixed:
 - Big-endian 16-bit greyscale TIFF is no longer white in WebP, AVIF and form sets, and can be converted to JPG
 - `16bit.png` that does not fit into the file size limit is reported as failed instead of being listed as a file to accept
 - `check`: reports show what the server says when it answers with an error such as 403 or 500
+- Images can stand before and after an option: `image-resizer a.jpg --format png b.jpg`
 
 ## 1.1.0 (2026-12-26)
 

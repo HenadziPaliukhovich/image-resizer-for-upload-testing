@@ -241,7 +241,7 @@ def parse_with_profile(
     except argparse.ArgumentError:
         path = None  # reported by the main parser
     if not path:
-        args = parser.parse_args(argv)
+        args = parser.parse_intermixed_args(argv)
         args.image, args.expect = None, {}
         return args
 
@@ -252,7 +252,7 @@ def parse_with_profile(
             options += option_list(profile.get("upload", {}), path)
     except ProfileError as e:
         parser.error(str(e))
-    args = parser.parse_args(options + argv)
+    args = parser.parse_intermixed_args(options + argv)
     args.expect = profile.get("expect", {})
     # Relative to the profile, so that it works from any folder
     args.image = path.parent / str(profile["image"]) if "image" in profile else None
