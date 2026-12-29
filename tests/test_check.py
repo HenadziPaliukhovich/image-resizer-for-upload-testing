@@ -107,6 +107,26 @@ def test_answers_are_escaped(form, small_set, tmp_path):
     assert "<script>" not in reports[2].read_text(encoding="utf-8")
 
 
+# the server explains why it cannot decide
+def test_reports_show_what_a_failing_server_says(form, small_set, tmp_path):
+    form.answer = lambda number, body: (
+        403, [], "CSRF token missing, got Bearer top-secret-1 at /upload?key=query%2Dsecret (query-secret), form-secret")
+    reports = [tmp_path / f"report.{ext}" for ext in ("xml", "html", "md")]
+    options = [part for path in reports for part in ("--report", path)]
+    result = run(
+        "check", small_set, "--url", form.url + "?key=query%2Dsecret", *options, "--form", "a=form-secret",
+        "--header", "Authorization: Bearer top-secret-1",
+    )
+    assert result.returncode == 1
+    assert "HTTP 403 is neither" in result.stdout
+    for path in reports:
+        text = path.read_text(encoding="utf-8")
+        assert "HTTP 403 is neither" in text
+        assert "CSRF token missing" in text
+        assert "top-secret-1" not in text
+        assert not re.search("query-secret|query%2Dsecret|form-secret", text)
+
+
 def test_answer_that_repeats_the_request(form, small_set, tmp_path):
     form.answer = lambda number, body: (200, [], '{"Authorization": "Bearer top-secret-1"}')
     report = tmp_path / "report.html"

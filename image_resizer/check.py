@@ -12,7 +12,7 @@ import time
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from image_resizer import __version__
 from image_resizer.form_set import EXPECTATIONS
@@ -80,7 +80,8 @@ class Result:
     decision: str = ""  # accept or reject
     status: int | None = None
     seconds: float = 0
-    answer: str = ""
+    problem: str = ""  # why there is no decision
+    answer: str = ""  # start of an unexpected answer
 
 
 def read_index(folder: Path) -> list[Result]:
@@ -153,8 +154,11 @@ def decode(body: bytes, charset: str | None) -> str:
 
 
 def without_secrets(target: Target, text: str) -> str:
-    """Hide the values of the headers if the server repeats them in its answer."""
-    for _, value in target.headers:
+    """Hide the values of headers, fields and the query if the server repeats them."""
+    query = target.parts.query
+    values = [value for _, value in target.headers + target.form + parse_qsl(query)]
+    values += [part.partition("=")[2] or part for part in query.split("&")]
+    for value in values:
         for word in value.split():
             if len(word) >= MIN_SECRET:
                 text = text.replace(word, "***")
@@ -218,11 +222,10 @@ def judge(target: Target, result: Result, status: int, body: str) -> None:
         result.decision = "reject"
     else:
         result.verdict = "error"
-        result.answer = f"HTTP {status} is neither an accepted nor a rejected status"
-        return
-    if result.expected == "decide":
+        result.problem = f"HTTP {status} is neither an accepted nor a rejected status"
+    if result.expected == "decide" and result.decision:
         result.verdict = "decide"
-    else:
+    elif result.decision:
         result.verdict = "passed" if result.decision == result.expected else "failed"
     if result.verdict != "passed":
         result.answer = re.sub(
@@ -243,7 +246,7 @@ def upload_and_judge(target: Target, folder: Path, result: Result) -> None:
                 status, body, _ = upload(target, folder / result.file)
     except (OSError, http.client.HTTPException) as e:
         result.verdict = "error"
-        result.answer = f"no answer: {e or type(e).__name__}"
+        result.problem = f"no answer: {e or type(e).__name__}"
     else:
         judge(target, result, status, body)
     result.seconds = time.monotonic() - started
@@ -254,7 +257,7 @@ LABELS = {"passed": "OK", "failed": "FAIL", "error": "ERROR", "decide": "DECIDE"
 
 def describe(result: Result) -> str:
     if result.verdict == "error":
-        return result.answer
+        return result.problem
     text = f"{result.decision}ed"
     if result.verdict == "failed":
         text += f", must {result.expected}"

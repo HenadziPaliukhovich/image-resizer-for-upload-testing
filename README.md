@@ -139,7 +139,7 @@ Files are sent one at a time, the way a browser sends a form, with a pause betwe
 
 - Any other answer, such as 401, 404 or 500, is an error and never counts as "rejected". If the very first file gets one, or five files in a row, the check stops
 - Edit the `expected` column of `index.csv` to record a decision; the check uses it. A file saved from Excel with semicolons works too
-- Reports have the address without its query, no headers, and up to 200 characters of unexpected answers; header values of 8 characters or more are replaced with `***` there
+- Reports have the address without its query, no headers, and up to 200 characters of unexpected answers; header, `--form` and query values of 8 characters or more are replaced with `***` there
 - `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` (own certificate authority) are respected
 - Exit code 0: every file got the expected answer; 1: a wrong decision, an error or an interrupted check; 2: wrong command line, profile or folder
 
